@@ -97,7 +97,7 @@ fn ensure_dictionary() -> anyhow::Result<PathBuf> {
     staged.as_file().sync_all()?;
     match staged.persist(&dictionary) {
         Ok(_) => {}
-        Err(e) if dictionary.is_file() && fs::metadata(&dictionary)?.len() > 0 => {}
+        Err(_e) if dictionary.is_file() && fs::metadata(&dictionary)?.len() > 0 => {}
         Err(e) => return Err(e.error.into()),
     }
     eprintln!("辞書を保存しました: {}", dictionary.display());
@@ -217,7 +217,7 @@ fn run() -> anyhow::Result<()> {
 
     let mut line = String::new();
     while reader.read_line(&mut line)? > 0 {
-        let input = line.trim_end_matches(['\\r', '\\n']);
+        let input = line.trim_end_matches(['\r', '\n']);
         tokenizer.reset().push_str(input);
         tokenizer.do_tokenize()
             .map_err(|e| anyhow::anyhow!("形態素解析に失敗しました: {e}"))?;
