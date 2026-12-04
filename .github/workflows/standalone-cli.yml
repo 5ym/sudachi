@@ -24,11 +24,20 @@ jobs:
       - name: Install build tools
         run: sudo apt-get update && sudo apt-get install -y curl unzip
 
+      - name: Resolve latest SudachiDict version
+        id: dict
+        run: |
+          url=$(curl -fsSLI -o /dev/null -w '%{url_effective}' \
+            https://d2ej7fkh96fzlu.cloudfront.net/sudachidict/sudachi-dictionary-latest-core.zip)
+          version=$(basename "$url" | grep -oE "[0-9]{8}")
+          echo "SudachiDict version: $version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
       - name: Build standalone binary
         run: bash build-binary.sh
         env:
           DICT_TYPE: core
-          DICT_VERSION: "20260723"
+          DICT_VERSION: ${{ steps.dict.outputs.version }}
           SUDACHI_VERSION: "0.6.11"
           OUTPUT: dist/${{ matrix.asset }}
 
