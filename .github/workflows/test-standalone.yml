@@ -6,6 +6,9 @@ on:
       - "build-binary.sh"
       - "sudachi.json"
       - ".github/workflows/test-standalone.yml"
+      - ".github/workflows/docker.yml"
+      - "Dockerfile"
+      - ".dockerignore"
   push:
     branches: ["feat/single-binary"]
 

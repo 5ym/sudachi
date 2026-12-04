@@ -76,7 +76,9 @@ jobs:
             DICT_TYPE=core
           cache-from: type=gha,scope=${{ env.PLATFORM_PAIR }}
           cache-to: type=gha,mode=max,scope=${{ env.PLATFORM_PAIR }}
-          tags: sudachi:pr-test
+          # A tag is needed only for the local PR smoke test. Release builds
+          # push the image exclusively by digest, then create tags in the merge job.
+          tags: ${{ github.event_name == 'pull_request' && 'sudachi:pr-test' || '' }}
           outputs: |
             ${{ github.event_name == 'pull_request' && 'type=docker' || format('type=image,name={0}/{1},push-by-digest=true,name-canonical=true,push=true', env.REGISTRY, env.IMAGE_NAME) }}
 
