@@ -45,8 +45,7 @@ ARG DICT_TYPE
 
 LABEL org.opencontainers.image.title="sudachi" \
       org.opencontainers.image.description="Self-contained Japanese tokenizer: sudachi.rs ${SUDACHI_VERSION} + SudachiDict ${DICT_VERSION}-${DICT_TYPE}" \
-      org.opencontainers.image.source="https://github.com/5ym/sudachi" \
-      org.opencontainers.image.licenses="Apache-2.0"
+      org.opencontainers.image.source="https://github.com/5ym/sudachi"
 
 COPY --from=build /usr/local/bin/sudachi /usr/local/bin/sudachi
 # The embedded dictionary is materialized into a private temporary directory

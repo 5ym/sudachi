@@ -146,7 +146,20 @@ docker build --build-arg DICT_TYPE=full -t sudachi:full .
 辞書のサイズや収録語彙は SudachiDict のリリースにより変わるため、固定値ではなく
 [SudachiDict の配布元](https://github.com/WorksApplications/SudachiDict)を参照してください。
 
-## ライセンス
+## ライセンス・第三者コンポーネント
 
-このリポジトリのコードおよび同梱コンポーネントのライセンスは、それぞれの upstream
-プロジェクトの配布条件に従います。利用・再配布時は各プロジェクトのライセンスを確認してください。
+このリポジトリで管理するコードは Apache-2.0 で提供します。Sudachi.rs も Apache-2.0 です。
+
+Docker イメージおよび単体 CLI には、SudachiDict のシステム辞書が含まれます。
+SudachiDict の README では Apache-2.0 と記載されていますが、辞書には UniDic と
+NEologd の一部が含まれることも明記されています。これらの元データには個別の利用条件が
+適用される可能性があるため、辞書データを再配布・商用利用する場合は、各配布元の条件も
+確認してください。
+
+- [Sudachi.rs（Apache-2.0）](https://github.com/WorksApplications/sudachi.rs)
+- [SudachiDict のライセンス・収録データの説明](https://github.com/WorksApplications/SudachiDict#licenses)
+- [UniDic](https://clrd.ninjal.ac.jp/unidic/)
+- [mecab-ipadic-NEologd](https://github.com/neologd/mecab-ipadic-neologd)
+
+この README の説明は法的助言ではありません。各データセットの利用条件が不明な場合は、
+配布元に確認してから利用してください。
