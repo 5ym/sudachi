@@ -266,13 +266,49 @@ fn le32(bytes: &[u8], at: usize) -> u64 {
     u32::from_le_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]]).into()
 }
 
-/// Copies the first ZIP entry named `name` (at any depth) to `out`.
+/// CRC-32 (IEEE) as used by ZIP, updated incrementally.
+struct Crc32Writer<W> {
+    inner: W,
+    table: [u32; 256],
+    crc: u32,
+}
+
+impl<W: Write> Crc32Writer<W> {
+    fn new(inner: W) -> Self {
+        let mut table = [0; 256];
+        for (i, entry) in table.iter_mut().enumerate() {
+            *entry = (0..8).fold(i as u32, |c, _| if c & 1 == 1 { 0xEDB8_8320 ^ (c >> 1) } else { c >> 1 });
+        }
+        Self { inner, table, crc: !0 }
+    }
+
+    fn value(&self) -> u64 {
+        (!self.crc).into()
+    }
+}
+
+impl<W: Write> Write for Crc32Writer<W> {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        let written = self.inner.write(buf)?;
+        for &byte in &buf[..written] {
+            self.crc = self.table[((self.crc ^ u32::from(byte)) & 0xFF) as usize] ^ (self.crc >> 8);
+        }
+        Ok(written)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.inner.flush()
+    }
+}
+
+/// Copies the first ZIP entry named `name` (at any depth) to `out`, checking its size and CRC-32.
 /// Supports stored and deflated entries without ZIP64, which covers SudachiDict archives.
 fn extract_zip_entry(archive: &mut File, name: &str, out: &mut File) -> AppResult<()> {
     let bad = |what: &str| invalid_input(format!("辞書 ZIP を読めません: {what}"));
 
     // End of central directory record: 22 bytes plus a comment of up to 64 KiB.
-    let tail_len = archive.metadata()?.len().min(22 + 0xFFFF);
+    let archive_len = archive.metadata()?.len();
+    let tail_len = archive_len.min(22 + 0xFFFF);
     archive.seek(SeekFrom::End(-(tail_len as i64)))?;
     let mut tail = vec![0; tail_len as usize];
     archive.read_exact(&mut tail)?;
@@ -281,13 +317,16 @@ fn extract_zip_entry(archive: &mut File, name: &str, out: &mut File) -> AppResul
     if cd_offset == 0xFFFF_FFFF {
         return Err(bad("ZIP64 には対応していません"));
     }
+    if cd_offset + cd_size > archive_len - tail_len + eocd as u64 {
+        return Err(bad("中央ディレクトリの位置が壊れています"));
+    }
 
     let mut cd = vec![0; cd_size as usize];
     archive.seek(SeekFrom::Start(cd_offset))?;
     archive.read_exact(&mut cd)?;
     let mut at = 0;
-    while cd.len() - at >= 46 && cd[at..at + 4] == *b"PK\x01\x02" {
-        let (method, packed, size) = (le16(&cd, at + 10), le32(&cd, at + 20), le32(&cd, at + 24));
+    while at + 46 <= cd.len() && cd[at..at + 4] == *b"PK\x01\x02" {
+        let (method, crc, packed, size) = (le16(&cd, at + 10), le32(&cd, at + 16), le32(&cd, at + 20), le32(&cd, at + 24));
         let name_end = at + 46 + le16(&cd, at + 28);
         let entry_name = cd.get(at + 46..name_end).ok_or_else(|| bad("中央ディレクトリが壊れています"))?;
         let local_offset = le32(&cd, at + 42);
@@ -310,13 +349,14 @@ fn extract_zip_entry(archive: &mut File, name: &str, out: &mut File) -> AppResul
         }
         archive.seek(SeekFrom::Current((le16(&local, 26) + le16(&local, 28)) as i64))?;
         let mut data = Read::by_ref(archive).take(packed);
+        let mut checked = Crc32Writer::new(out);
         let copied = match method {
-            0 => io::copy(&mut data, out)?,
-            8 => io::copy(&mut flate2::read::DeflateDecoder::new(data), out)?,
+            0 => io::copy(&mut data, &mut checked)?,
+            8 => io::copy(&mut flate2::read::DeflateDecoder::new(data), &mut checked)?,
             _ => return Err(bad(&format!("圧縮方式 {method} には対応していません"))),
         };
-        if copied != size {
-            return Err(bad("展開したサイズが合いません"));
+        if copied != size || checked.value() != crc {
+            return Err(bad("展開した内容のサイズか CRC が合いません"));
         }
         return Ok(());
     }
@@ -474,25 +514,30 @@ mod tests {
         assert!(parse_args(["-m"].map(OsString::from)).is_err());
     }
 
+    fn crc32(bytes: &[u8]) -> u32 {
+        let mut writer = Crc32Writer::new(io::sink());
+        writer.write_all(bytes).unwrap();
+        writer.value() as u32
+    }
+
     /// Builds a one-entry ZIP the way common tools lay it out.
-    fn zip_with(name: &str, method: u16, data: &[u8], size: u32) -> Vec<u8> {
-        let mut zip = Vec::new();
-        zip.extend_from_slice(b"PK\x03\x04\x14\x00\x00\x00");
-        zip.extend_from_slice(&method.to_le_bytes());
-        zip.extend_from_slice(&[0; 8]);
-        zip.extend_from_slice(&(data.len() as u32).to_le_bytes());
-        zip.extend_from_slice(&size.to_le_bytes());
-        zip.extend_from_slice(&(name.len() as u16).to_le_bytes());
+    fn zip_with(name: &str, method: u16, data: &[u8], size: u32, crc: u32) -> Vec<u8> {
+        let mut fields = Vec::new();
+        fields.extend_from_slice(&method.to_le_bytes());
+        fields.extend_from_slice(&[0; 4]);
+        fields.extend_from_slice(&crc.to_le_bytes());
+        fields.extend_from_slice(&(data.len() as u32).to_le_bytes());
+        fields.extend_from_slice(&size.to_le_bytes());
+        fields.extend_from_slice(&(name.len() as u16).to_le_bytes());
+
+        let mut zip = b"PK\x03\x04\x14\x00\x00\x00".to_vec();
+        zip.extend_from_slice(&fields);
         zip.extend_from_slice(&[0; 2]);
         zip.extend_from_slice(name.as_bytes());
         zip.extend_from_slice(data);
         let cd_offset = zip.len() as u32;
         zip.extend_from_slice(b"PK\x01\x02\x14\x00\x14\x00\x00\x00");
-        zip.extend_from_slice(&method.to_le_bytes());
-        zip.extend_from_slice(&[0; 8]);
-        zip.extend_from_slice(&(data.len() as u32).to_le_bytes());
-        zip.extend_from_slice(&size.to_le_bytes());
-        zip.extend_from_slice(&(name.len() as u16).to_le_bytes());
+        zip.extend_from_slice(&fields);
         zip.extend_from_slice(&[0; 12]);
         zip.extend_from_slice(&0u32.to_le_bytes());
         zip.extend_from_slice(name.as_bytes());
@@ -505,7 +550,9 @@ mod tests {
     }
 
     fn extract(zip: &[u8]) -> AppResult<Vec<u8>> {
-        let dir = env::temp_dir().join(format!("sudachi-test-{}-{}", std::process::id(), zip.len()));
+        static COUNTER: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let n = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let dir = env::temp_dir().join(format!("sudachi-test-{}-{n}", std::process::id()));
         fs::create_dir_all(&dir)?;
         let (archive_path, out_path) = (dir.join("a.zip"), dir.join("out"));
         fs::write(&archive_path, zip)?;
@@ -515,17 +562,43 @@ mod tests {
     }
 
     #[test]
+    fn crc32_matches_reference() {
+        assert_eq!(crc32(b"123456789"), 0xCBF4_3926);
+    }
+
+    #[test]
     fn extracts_stored_and_deflated_entries() {
         let body = b"dictionary bytes dictionary bytes dictionary bytes";
-        let stored = zip_with("sudachi-dictionary-20261015/system_core.dic", 0, body, body.len() as u32);
-        assert_eq!(extract(&stored).unwrap(), body);
+        let (len, crc) = (body.len() as u32, crc32(body));
+        assert_eq!(extract(&zip_with("sudachi-dictionary-20261015/system_core.dic", 0, body, len, crc)).unwrap(), body);
 
         let mut encoder = flate2::write::DeflateEncoder::new(Vec::new(), flate2::Compression::default());
         encoder.write_all(body).unwrap();
-        let deflated = zip_with("system_core.dic", 8, &encoder.finish().unwrap(), body.len() as u32);
-        assert_eq!(extract(&deflated).unwrap(), body);
+        assert_eq!(extract(&zip_with("system_core.dic", 8, &encoder.finish().unwrap(), len, crc)).unwrap(), body);
+    }
 
-        assert!(extract(&zip_with("dir/system_full.dic", 0, body, body.len() as u32)).is_err());
-        assert!(extract(&zip_with("system_core.dic", 0, body, body.len() as u32 + 1)).is_err());
+    #[test]
+    fn rejects_bad_entries() {
+        let body = b"dictionary bytes";
+        let (len, crc) = (body.len() as u32, crc32(body));
+        assert!(extract(&zip_with("dir/system_full.dic", 0, body, len, crc)).is_err());
+        assert!(extract(&zip_with("system_core.dic", 0, body, len + 1, crc)).is_err());
+        assert!(extract(&zip_with("system_core.dic", 0, body, len, crc ^ 1)).is_err());
+        assert!(extract(&zip_with("system_core.dic", 12, body, len, crc)).is_err());
+        assert!(extract(&zip_with("system_core.dic", 0, b"", 0, 0)).is_err());
+        assert!(extract(b"not a zip").is_err());
+
+        // Lengths that run past the central directory must fail cleanly, not panic.
+        for (field, name) in [(28, "system_core.dic"), (30, "other.dic")] {
+            let mut broken = zip_with(name, 0, body, len, crc);
+            let cd = broken.windows(4).position(|w| w == b"PK\x01\x02").unwrap();
+            broken[cd + field..cd + field + 2].copy_from_slice(&0xFFFFu16.to_le_bytes());
+            assert!(extract(&broken).is_err());
+        }
+        // So must a central directory that claims to extend past the end record.
+        let mut broken = zip_with("system_core.dic", 0, body, len, crc);
+        let eocd = broken.len() - 22;
+        broken[eocd + 12..eocd + 16].copy_from_slice(&u32::MAX.to_le_bytes());
+        assert!(extract(&broken).is_err());
     }
 }
