@@ -121,7 +121,7 @@ fn ensure_dictionary() -> anyhow::Result<PathBuf> {
 
     let mut archive = zip::ZipArchive::new(archive_file.reopen()?)?;
     let entry_index = (0..archive.len())
-        .find(|&i| archive.by_index(i).map(|f| f.name().ends_with("/system_core.dic") || f.name() == "system_core.dic").unwrap_or(false))
+        .find(|&i| archive.by_index(i).map(|f| f.name().map(|name| name.ends_with("/system_core.dic") || name == "system_core.dic").unwrap_or(false)).unwrap_or(false))
         .ok_or_else(|| anyhow::anyhow!("ダウンロードした辞書ZIPに system_core.dic がありません"))?;
     let mut entry = archive.by_index(entry_index)?;
     if entry.size() == 0 {
