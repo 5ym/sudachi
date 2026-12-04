@@ -124,6 +124,7 @@ GitHub Release に添付します。
 
 - sudachi-linux-x86_64
 - sudachi-linux-aarch64
+- SHA256SUMS（各バイナリの SHA-256 チェックサム）
 
 ## 辞書の種類
 
