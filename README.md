@@ -126,6 +126,9 @@ GitHub Release に添付します。
 - sudachi-linux-aarch64
 - SHA256SUMS（各バイナリの SHA-256 チェックサム）
 
+CLI リリースも Docker と同じ `sudachidict.version` の固定バージョンを使用します。
+Renovate による辞書更新 PR がマージされると、以後の CLI / Docker リリースの両方に同じ辞書が含まれます。
+
 ## 辞書の種類
 
 ローカルで Docker イメージをビルドする場合、DICT_TYPE を変更できます。
