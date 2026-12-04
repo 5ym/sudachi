@@ -3,7 +3,6 @@ name: Publish standalone CLI
 on:
   push:
     tags: ["cli-v*"]
-  workflow_dispatch:
 
 permissions:
   contents: write
