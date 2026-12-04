@@ -49,7 +49,7 @@ jobs:
           DICT_VERSION: ${{ steps.dict.outputs.version }}
         run: |
           set -euo pipefail
-          printf '%s\\n' "$DICT_VERSION" > sudachidict.version
+          echo "$DICT_VERSION" > sudachidict.version
           if git diff --quiet -- sudachidict.version; then
             echo "SudachiDict is already up to date ($DICT_VERSION)"
             echo "changed=false" >> "$GITHUB_OUTPUT"
