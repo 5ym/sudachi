@@ -2,7 +2,7 @@
 name = "sudachi-cli"
 version = "1.0.0"
 edition = "2021"
-rust-version = "1.85"
+rust-version = "1.89"
 description = "Sudachi Japanese morphological analyzer CLI with automatic dictionary setup"
 license = "Apache-2.0"
 repository = "https://github.com/5ym/sudachi"
