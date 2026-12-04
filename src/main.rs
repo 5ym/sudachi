@@ -14,6 +14,7 @@ use sudachi_core::{
 };
 
 const DICT_VERSION: &str = include_str!("../sudachidict.version");
+const RESOURCE_VERSION: &str = "0.7.0";
 const CHAR_DEF: &[u8] = include_bytes!("../resources/char.def");
 const UNK_DEF: &[u8] = include_bytes!("../resources/unk.def");
 const REWRITE_DEF: &[u8] = include_bytes!("../resources/rewrite.def");
@@ -82,7 +83,7 @@ fn cache_root() -> anyhow::Result<PathBuf> {
 }
 
 fn ensure_resource(name: &str, bytes: &[u8]) -> anyhow::Result<PathBuf> {
-    let path = cache_root()?.join("resources").join(name);
+    let path = cache_root()?.join("resources").join(RESOURCE_VERSION).join(name);
     if !path.is_file() {
         let parent = path.parent().expect("cache path has parent");
         fs::create_dir_all(parent)?;
@@ -214,7 +215,7 @@ fn build_config(args: &Args, managed_dictionary: &PathBuf) -> anyhow::Result<Con
         ensure_resource("char.def", CHAR_DEF)?;
         ensure_resource("unk.def", UNK_DEF)?;
         ensure_resource("rewrite.def", REWRITE_DEF)?;
-        cache_root()?.join("resources")
+        cache_root()?.join("resources").join(RESOURCE_VERSION)
     };
     builder = builder.prepend_resolver_root(resource_dir);
     Ok(builder.build())
