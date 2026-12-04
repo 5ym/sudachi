@@ -109,7 +109,7 @@ Docker イメージはビルドステージで単体バイナリを生成し、�
 | latest | デフォルトブランチ m の最新ビルド |
 | dict-YYYYMMDD | 同梱している SudachiDict のバージョン |
 | sha-xxxxxxx | コミット単位 |
-| vX.Y.Z | Git tag vX.Y.Z に対応するリリース |
+| X.Y.Z / X.Y | Git tag vX.Y.Z に対応する semver タグ |
 
 Docker イメージは linux/amd64 と linux/arm64 の multi-platform manifest として
 GHCR に公開されます。CI は毎月 1 日に実行され、新しい SudachiDict が公開されていれば
