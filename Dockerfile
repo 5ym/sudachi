@@ -33,7 +33,5 @@ LABEL org.opencontainers.image.title="sudachi" \
       org.opencontainers.image.source="https://github.com/5ym/sudachi"
 COPY --from=build /src/target/release/sudachi /usr/local/bin/sudachi
 COPY --from=build /out/usr/share/sudachi/system.dic /usr/share/sudachi/system.dic
-COPY --from=build /src/resources/char.def /usr/share/sudachi/char.def
-ENV SUDACHI_DICT_PATH=/usr/share/sudachi/system.dic \
-    SUDACHI_CHAR_DEF_PATH=/usr/share/sudachi/char.def
+ENV SUDACHI_DICT_PATH=/usr/share/sudachi/system.dic
 ENTRYPOINT ["/usr/local/bin/sudachi"]
