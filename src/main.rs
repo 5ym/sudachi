@@ -116,7 +116,9 @@ fn ensure_dictionary() -> anyhow::Result<PathBuf> {
     let response = ureq::get(&url).call()
         .map_err(|e| anyhow::anyhow!("辞書のダウンロードに失敗しました ({url}): {e}"))?;
     let mut archive_file = tempfile::NamedTempFile::new_in(&dir)?;
-    io::copy(&mut response.into_reader(), &mut archive_file)?;
+    let (_, body) = response.into_parts();
+    let mut reader = body.into_reader();
+    io::copy(&mut reader, &mut archive_file)?;
     archive_file.as_file_mut().seek(io::SeekFrom::Start(0))?;
 
     let mut archive = zip::ZipArchive::new(archive_file.reopen()?)?;
