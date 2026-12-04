@@ -19,6 +19,13 @@
       "automerge": false
     },
     {
+      "description": "Sudachi 0.7.x has breaking API and dictionary changes despite minor/patch version numbers",
+      "matchPackageNames": ["sudachi-core"],
+      "matchUpdateTypes": ["patch", "minor"],
+      "groupName": "Cargo major dependency updates",
+      "automerge": false
+    },
+    {
       "description": "Wait for SudachiDict release assets to finish uploading before building",
       "matchDatasources": ["github-releases"],
       "matchPackageNames": ["WorksApplications/SudachiDict"],
