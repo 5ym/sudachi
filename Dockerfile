@@ -30,7 +30,7 @@ RUN tar xzf /tmp/sudachi.tar.gz --strip-components=1 && rm /tmp/sudachi.tar.gz
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/src/target \
     RUST_TARGET="$(cat /tmp/rust-target)" && \
-    cargo build --release --locked -p sudachi-cli --target "$RUST_TARGET" && \
+    RUSTFLAGS="-C linker=musl-gcc" cargo build --release --locked -p sudachi-cli --target "$RUST_TARGET" && \
     cp "target/$RUST_TARGET/release/sudachi" /usr/local/bin/sudachi
 
 # ---------- fetch SudachiDict ----------
