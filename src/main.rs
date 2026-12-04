@@ -18,7 +18,6 @@ const CHAR_DEF: &[u8] = include_bytes!("../resources/char.def");
 const UNK_DEF: &[u8] = include_bytes!("../resources/unk.def");
 const REWRITE_DEF: &[u8] = include_bytes!("../resources/rewrite.def");
 const DEFAULT_CONFIG: &[u8] = include_bytes!("../resources/sudachi.json");
-const DICT_BASE_URL: &str = "https://d2ej7fkh96fzlu.cloudfront.net/sudachidict";
 
 #[derive(Parser, Debug)]
 #[command(name = "sudachi", version, about = "Japanese morphological analyzer")]
@@ -111,7 +110,7 @@ fn ensure_dictionary() -> anyhow::Result<PathBuf> {
     }
     fs::create_dir_all(&dir)?;
 
-    let url = format!("{DICT_BASE_URL}/sudachi-dictionary-{version}-core.zip");
+    let url = format!("https://github.com/WorksApplications/SudachiDict/releases/download/v{version}/sudachi-dictionary-{version}-core.zip");
     eprintln!("SudachiDict {version} を初回ダウンロード中...");
     let response = ureq::get(&url).call()
         .map_err(|e| anyhow::anyhow!("辞書のダウンロードに失敗しました ({url}): {e}"))?;
