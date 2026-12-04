@@ -2,7 +2,7 @@ name: Publish standalone CLI
 
 on:
   push:
-    tags: ["cli-v*"]
+    tags: ["v*"]
 
 permissions:
   contents: write
