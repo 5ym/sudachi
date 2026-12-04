@@ -19,7 +19,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && touch /tmp/.keep
 
 WORKDIR /src
-COPY build-binary.sh sudachi.json ./
+COPY build-binary.sh sudachi.json sudachidict.version ./
 
 # Build exactly the same dictionary/resource-embedded executable distributed
 # outside Docker. The target-specific musl build makes it runnable on scratch.
