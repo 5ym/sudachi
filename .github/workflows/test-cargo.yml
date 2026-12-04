@@ -38,6 +38,14 @@ jobs:
           test -n "$result"
           echo "$result"
           test -s "$XDG_CACHE_HOME/sudachi/dict/$(cat sudachidict.version)/system_core.dic"
+      - name: Install declared MSRV
+        if: matrix.runner == 'ubuntu-24.04'
+        uses: dtolnay/rust-toolchain@1.89
+
+      - name: Verify build with declared MSRV
+        if: matrix.runner == 'ubuntu-24.04'
+        run: cargo check
+
       - name: Verify upstream-compatible options
         env:
           XDG_CACHE_HOME: ${{ runner.temp }}/sudachi-cache
