@@ -217,7 +217,7 @@ fn build_config(args: &Args, managed_dictionary: &PathBuf) -> anyhow::Result<Con
         ensure_resource("rewrite.def", REWRITE_DEF)?;
         cache_root()?.join("resources")
     };
-    builder = builder.resource_path(resource_dir);
+    builder = builder.prepend_resolver_root(resource_dir);
     Ok(builder.build())
 }
 
@@ -260,8 +260,8 @@ fn run() -> anyhow::Result<()> {
     let mut writer = BufWriter::new(output);
     let mut tokenizer = StatefulTokenizer::create(&dict, args.debug, args.mode);
     let subset = if args.all {
-        InfoSubset::POS_ID | InfoSubset::NORMALIZED_FORM | InfoSubset::DIC_FORM_WORD_ID
-            | InfoSubset::READING_FORM | InfoSubset::SYNONYM_GROUP_ID
+        InfoSubset::POS_ID | InfoSubset::NORMALIZED_FORM | InfoSubset::DICTIONARY_FORM
+            | InfoSubset::READING_FORM | InfoSubset::SYNONYM_GROUP_IDS
     } else {
         InfoSubset::POS_ID | InfoSubset::NORMALIZED_FORM
     };
