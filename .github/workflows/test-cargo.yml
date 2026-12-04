@@ -9,8 +9,6 @@ on:
       - "resources/**"
       - "sudachidict.version"
       - ".github/workflows/test-cargo.yml"
-      - "Dockerfile"
-      - ".github/workflows/docker.yml"
 
 permissions:
   contents: read
@@ -25,11 +23,15 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
       - name: Generate reproducible dependency lockfile
         run: cargo generate-lockfile
-      - name: Run unit tests
+      - name: Lint and run unit tests
         if: matrix.runner == 'ubuntu-24.04'
-        run: cargo test --locked
+        run: |
+          cargo clippy --locked --all-targets -- -D warnings
+          cargo test --locked
       - name: Install from this repository
         run: |
           branch="${GITHUB_HEAD_REF:-$GITHUB_REF_NAME}"

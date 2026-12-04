@@ -4,7 +4,9 @@
 
 ## Install
 
-Rust 1.89 以降の Cargo で:
+[Releases](https://github.com/5ym/sudachi/releases) からビルド済みのバイナリ (Linux x86_64 / aarch64 の静的バイナリ、macOS arm64、Windows x86_64) を取得できます。`SHA256SUMS` で検証できます。
+
+Cargo でソースからインストールする場合は Rust 1.89 以降で:
 
 ~~~sh
 cargo install --git https://github.com/5ym/sudachi
@@ -64,9 +66,11 @@ docker build --build-arg DICT_TYPE=full -t sudachi:full .
 | core | 標準構成 (既定) |
 | full | 固有名詞などを含む最大構成 |
 
-## Updates
+## Updates and releases
 
 Renovate が SudachiDict の GitHub Releases を見て `sudachidict.version` を更新する PR を作ります。PR では Cargo と Docker のビルドとスモークテストが走り、同じ年の版への更新は CI が通れば自動でマージされます。
+
+`vX.Y.Z` のタグを push すると、各 OS 向けのバイナリと `SHA256SUMS` を付けた GitHub Release と、同じ版の Docker イメージを公開します。
 
 ## License
 
