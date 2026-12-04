@@ -11,15 +11,6 @@ on:
       - ".github/workflows/test-cargo.yml"
       - "Dockerfile"
       - ".github/workflows/docker.yml"
-  push:
-    branches: [m]
-    paths:
-      - "Cargo.toml"
-      - "Cargo.lock"
-      - "src/**"
-      - "resources/**"
-      - "sudachidict.version"
-      - ".github/workflows/test-cargo.yml"
 
 permissions:
   contents: read
