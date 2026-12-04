@@ -11,7 +11,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /src
 COPY . .
-RUN cargo build --release --locked=false
+RUN cargo build --release
 
 # Keep the executable and dictionary as separate files in the runtime image.
 RUN set -eux; \
