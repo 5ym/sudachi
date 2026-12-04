@@ -35,7 +35,9 @@ jobs:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - name: Install from this repository
-        run: |\n          branch="${GITHUB_HEAD_REF:-$GITHUB_REF_NAME}"\n          cargo install --git "https://github.com/${GITHUB_REPOSITORY}" --branch "$branch"
+        run: |
+          branch="${GITHUB_HEAD_REF:-$GITHUB_REF_NAME}"
+          cargo install --git "https://github.com/${GITHUB_REPOSITORY}" --branch "$branch"
       - name: Verify automatic dictionary download and tokenization
         run: |
           set -euo pipefail
