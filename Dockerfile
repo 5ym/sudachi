@@ -1,55 +1,39 @@
 # syntax=docker/dockerfile:1
 
 ARG RUST_VERSION=1.100.1
-ARG SUDACHI_VERSION=0.6.11
-# small (最小) / core (標準) / full (固有名詞まで全部)
 ARG DICT_TYPE=core
 ARG DICT_VERSION
 
-# ---------- build the self-contained Sudachi CLI ----------
 FROM rust:${RUST_VERSION}-slim AS build
-ARG TARGETARCH
-ARG SUDACHI_VERSION
 ARG DICT_TYPE
 ARG DICT_VERSION
-
-RUN apt-get update && apt-get install -y --no-install-recommends \
-      ca-certificates curl musl-tools python3 unzip \
-    && rm -rf /var/lib/apt/lists/* \
-    && touch /tmp/.keep
-
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl unzip \
+    && rm -rf /var/lib/apt/lists/*
 WORKDIR /src
-COPY build-binary.sh sudachi.json sudachidict.version ./
+COPY . .
+RUN cargo build --release
 
-# Build exactly the same dictionary/resource-embedded executable distributed
-# outside Docker. The target-specific musl build makes it runnable on scratch.
-RUN case "${TARGETARCH}" in \
-      amd64) RUST_TARGET=x86_64-unknown-linux-musl ;; \
-      arm64) RUST_TARGET=aarch64-unknown-linux-musl ;; \
-      *) echo "Unsupported TARGETARCH: ${TARGETARCH}" >&2; exit 1 ;; \
-    esac && \
-    rustup target add "$RUST_TARGET" && \
-    RUST_TARGET="$RUST_TARGET" \
-    RUSTFLAGS="-C linker=musl-gcc" \
-    SUDACHI_VERSION="$SUDACHI_VERSION" \
-    DICT_TYPE="$DICT_TYPE" \
-    DICT_VERSION="$DICT_VERSION" \
-    OUTPUT=/usr/local/bin/sudachi \
-    bash ./build-binary.sh
+# Keep the executable and dictionary as separate files in the runtime image.
+RUN set -eux; \
+    version="${DICT_VERSION:-$(cat sudachidict.version)}"; \
+    case "$version" in [0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]) ;; *) echo "Invalid DICT_VERSION: $version" >&2; exit 1 ;; esac; \
+    curl -fsSL "https://d2ej7fkh96fzlu.cloudfront.net/sudachidict/sudachi-dictionary-$version-${DICT_TYPE}.zip" -o /tmp/dict.zip; \
+    unzip -p /tmp/dict.zip "*/system_${DICT_TYPE}.dic" > /tmp/system.dic; \
+    test -s /tmp/system.dic; \
+    mkdir -p /out/usr/share/sudachi; \
+    cp /tmp/system.dic /out/usr/share/sudachi/system.dic
 
-# ---------- minimal runtime ----------
-FROM scratch
-ARG SUDACHI_VERSION
+FROM debian:bookworm-slim
+RUN apt-get update && apt-get install -y --no-install-recommends libssl3 libgcc-s1 \
+    && rm -rf /var/lib/apt/lists/*
 ARG DICT_VERSION
-ARG DICT_TYPE
-
+ARG DICT_TYPE=core
 LABEL org.opencontainers.image.title="sudachi" \
-      org.opencontainers.image.description="Self-contained Japanese tokenizer: sudachi.rs ${SUDACHI_VERSION} + SudachiDict ${DICT_VERSION}-${DICT_TYPE}" \
+      org.opencontainers.image.description="Sudachi Japanese tokenizer with a separate SudachiDict file" \
       org.opencontainers.image.source="https://github.com/5ym/sudachi"
-
-COPY --from=build /usr/local/bin/sudachi /usr/local/bin/sudachi
-# The embedded dictionary is materialized into a private temporary directory
-# at runtime by sudachi.rs. scratch needs the directory to exist.
-COPY --from=build /tmp/.keep /tmp/.keep
-
+COPY --from=build /src/target/release/sudachi /usr/local/bin/sudachi
+COPY --from=build /out/usr/share/sudachi/system.dic /usr/share/sudachi/system.dic
+COPY --from=build /src/resources/char.def /usr/share/sudachi/char.def
+ENV SUDACHI_DICT_PATH=/usr/share/sudachi/system.dic \
+    SUDACHI_CHAR_DEF_PATH=/usr/share/sudachi/char.def
 ENTRYPOINT ["/usr/local/bin/sudachi"]

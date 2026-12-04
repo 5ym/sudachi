@@ -1,0 +1,44 @@
+name: Test Cargo CLI
+
+on:
+  pull_request:
+    paths:
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "src/**"
+      - "resources/**"
+      - "sudachidict.version"
+      - ".github/workflows/test-cargo.yml"
+      - "Dockerfile"
+      - ".github/workflows/docker.yml"
+  push:
+    branches: [m]
+    paths:
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "src/**"
+      - "resources/**"
+      - "sudachidict.version"
+      - ".github/workflows/test-cargo.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  install-and-smoke-test:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install from this repository
+        run: cargo install --git "https://github.com/${GITHUB_REPOSITORY}" --branch "${GITHUB_HEAD_REF}"
+      - name: Verify automatic dictionary download and tokenization
+        run: |
+          set -euo pipefail
+          result="$(printf "すもももももももものうち\n" | sudachi -w)"
+          test -n "$result"
+          echo "$result"

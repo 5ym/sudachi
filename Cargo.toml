@@ -1,0 +1,22 @@
+[package]
+name = "sudachi-cli"
+version = "1.0.0"
+edition = "2021"
+rust-version = "1.74"
+description = "Sudachi Japanese morphological analyzer CLI with automatic dictionary setup"
+license = "Apache-2.0"
+repository = "https://github.com/5ym/sudachi"
+
+[[bin]]
+name = "sudachi"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1"
+serde_json = "1"
+clap = { version = "4.5", features = ["derive"] }
+dirs = "5"
+sudachi-core = { package = "sudachi", git = "https://github.com/WorksApplications/sudachi.rs", tag = "v0.6.11" }
+tempfile = "3"
+ureq = { version = "2.12", default-features = true }
+zip = { version = "2.2", default-features = false, features = ["deflate"] }
