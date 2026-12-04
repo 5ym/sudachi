@@ -61,6 +61,17 @@ jobs:
           path: dist
           merge-multiple: true
 
+      - name: Generate and verify SHA256 checksums
+        run: |
+          set -euo pipefail
+          test -s dist/sudachi-linux-x86_64
+          test -s dist/sudachi-linux-aarch64
+          (
+            cd dist
+            sha256sum sudachi-linux-x86_64 sudachi-linux-aarch64 > SHA256SUMS
+            sha256sum --check SHA256SUMS
+          )
+
       - uses: softprops/action-gh-release@v3
         with:
           files: dist/*
