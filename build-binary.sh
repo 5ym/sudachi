@@ -104,7 +104,13 @@ source = source.replace(
         }),
         args.resource_dir.clone().or_else(|| {
             #[cfg(feature = "bake_dictionary")]
-            { Some(embedded_assets.path().to_path_buf()) }
+            {
+                if args.config_file.is_none() {
+                    Some(embedded_assets.path().to_path_buf())
+                } else {
+                    None
+                }
+            }
             #[cfg(not(feature = "bake_dictionary"))]
             { None }
         }),
@@ -142,7 +148,7 @@ done
 
 (
   cd "$WORK"
-  cargo build --release --locked -p sudachi-cli --features bake_dictionary
+  cargo build --release -p sudachi-cli --features bake_dictionary
 )
 
 OUT="${OUTPUT:-$ROOT/dist/sudachi}"
