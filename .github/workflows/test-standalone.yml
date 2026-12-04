@@ -6,6 +6,7 @@ on:
       - "build-binary.sh"
       - "sudachi.json"
       - ".github/workflows/test-standalone.yml"
+      - ".github/workflows/standalone-cli.yml"
       - ".github/workflows/docker.yml"
       - "Dockerfile"
       - ".dockerignore"

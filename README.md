@@ -1,146 +1,146 @@
 # sudachi
 
-日本語形態素解析器 [Sudachi](https://github.com/WorksApplications/Sudachi)（Rust 実装の
-[sudachi.rs](https://github.com/WorksApplications/sudachi.rs)）と
-[SudachiDict](https://github.com/WorksApplications/SudachiDict) を同梱した Docker イメージ。
+日本語形態素解析器 [Sudachi](https://github.com/WorksApplications/Sudachi) の Rust 実装
+[sudachi.rs](https://github.com/WorksApplications/sudachi.rs) と
+[SudachiDict](https://github.com/WorksApplications/SudachiDict) を同梱した、
+Docker イメージおよび単体 CLI バイナリです。
 
-> 以前は MeCab + mecab-ipadic-NEologd 構成でしたが、NEologd の辞書更新が 2020 年 9 月で
-> 止まっているため、辞書が継続的に更新されている Sudachi に置き換えました。
+以前は MeCab + mecab-ipadic-NEologd 構成でしたが、NEologd の辞書更新が 2020 年 9 月で
+止まっているため、辞書が継続的に更新されている Sudachi を採用しています。
+
+## Docker
+
+~~~sh
+docker pull ghcr.io/5ym/sudachi:latest
+~~~
+
+標準入力から読み、標準出力に形態素解析結果を書きます。
+
+~~~sh
+echo "すもももももももものうち。京都大学に行った。" \
+  | docker run --rm -i ghcr.io/5ym/sudachi
+~~~
+
+### 分かち書きだけ欲しいとき
+
+~~~sh
+echo "外国人参政権について附属機関で議論した" \
+  | docker run --rm -i ghcr.io/5ym/sudachi -w
+~~~
+
+### 分割単位（A / B / C）
+
+Sudachi は 3 段階の分割粒度を選べます。デフォルトは C です。
+
+~~~sh
+echo "選挙管理委員会" | docker run --rm -i ghcr.io/5ym/sudachi -m A -w
+echo "選挙管理委員会" | docker run --rm -i ghcr.io/5ym/sudachi -m C -w
+~~~
+
+### 正規化形・読みも出す
+
+-a で全フィールド（正規化形・辞書形・読み・同義語グループ ID）を出力します。
+
+~~~sh
+echo "ふとんがふっとんだ" | docker run --rm -i ghcr.io/5ym/sudachi -a
+~~~
+
+### ファイルを渡す
+
+コンテナ内に作業ディレクトリをマウントして入出力ファイルを扱えます。
+
+~~~sh
+docker run --rm -v "$PWD:/work" -w /work ghcr.io/5ym/sudachi input.txt -o output.txt
+~~~
+
+### オプション一覧
+
+~~~sh
+docker run --rm ghcr.io/5ym/sudachi --help
+~~~
 
 ## 単体バイナリ
 
 Docker を使わずに実行したい場合は、SudachiDict と実行時リソースを埋め込んだ
 CLI バイナリをビルドできます。
 
-```sh
+~~~sh
 bash build-binary.sh
 ./dist/sudachi --help
 echo "すもももももももものうち。京都大学に行った。" | ./dist/sudachi
-```
+~~~
 
 辞書の種類・バージョン・Sudachi.rs のバージョンは環境変数で指定できます。
 
-```sh
+~~~sh
 DICT_TYPE=full DICT_VERSION=20260723 SUDACHI_VERSION=0.6.11 bash build-binary.sh
-```
+~~~
 
-生成される `dist/sudachi` は辞書・設定・Sudachi のリソースを内包する単一の実行ファイルです。
-実行時には Sudachi.rs の辞書ローダーがファイルパスを要求するため、内包データを一時ディレクトリへ展開します。
-一時ファイルはプロセス終了時に自動削除され、利用者が辞書ファイルや設定ファイルを別途配置する必要はありません。
-`--dict` や `--config-file` を指定した場合は、明示した設定が優先されます。
+生成される dist/sudachi は辞書・設定・Sudachi のリソースを内包する単一の実行ファイルです。
+Sudachi.rs 0.6.11 の辞書ローダーがファイルパスを要求するため、実行時に内包データを
+一時ディレクトリへ展開します。一時ファイルはプロセス終了時に削除され、辞書や設定を
+別途インストールする必要はありません。
+
+--dict や --config-file を指定した場合は、明示した設定が優先されます。
+独自設定を使う場合は、その設定が参照する辞書・リソースファイルも実行環境から
+参照できる場所に用意してください。
 
 ビルドは実行環境と同じ OS・CPU アーキテクチャ上で行ってください。
-クロスコンパイルする場合は Rust target と linker の設定が別途必要です。
+クロスコンパイルには Rust target と linker の追加設定が必要です。
 
-## 使い方
+## イメージ・バイナリの仕様
 
-```sh
-docker pull ghcr.io/5ym/sudachi:latest
-```
+| 項目 | 内容 |
+| --- | --- |
+| Docker runtime | scratch（シェルやパッケージマネージャーなし） |
+| バイナリ | musl 向け静的リンク |
+| CPU アーキテクチャ | linux/amd64 / linux/arm64 |
+| 辞書 | SudachiDict core（Dockerの標準設定） |
+| Sudachi.rs | 0.6.11 |
 
-標準入力から読んで標準出力に書きます。
+Docker イメージはビルドステージで単体バイナリを生成し、最終イメージには実行ファイルと
+実行時に一時展開するための /tmp だけを含めます。そのため最終イメージには
+シェルや /opt/sudachi の辞書ファイル群は配置されません。
 
-```sh
-$ echo "すもももももももものうち。京都大学に行った。" | docker run --rm -i ghcr.io/5ym/sudachi
-すもも  名詞,普通名詞,一般,*,*,*        李
-も      助詞,係助詞,*,*,*,*             も
-もも    名詞,普通名詞,一般,*,*,*        もも
-...
-京都大学 名詞,固有名詞,一般,*,*,*       京都大学
-EOS
-```
-
-### 分かち書きだけ欲しいとき
-
-```sh
-$ echo "外国人参政権について附属機関で議論した" | docker run --rm -i ghcr.io/5ym/sudachi -w
-外国人参政権 に つい て 附属 機関 で 議論 し た
-```
-
-### 分割単位（A / B / C）
-
-Sudachi は 3 段階の分割粒度を選べます。デフォルトは `C`。
-
-```sh
-$ echo "選挙管理委員会" | docker run --rm -i ghcr.io/5ym/sudachi -m A -w
-選挙 管理 委員 会
-
-$ echo "選挙管理委員会" | docker run --rm -i ghcr.io/5ym/sudachi -m C -w
-選挙管理委員会
-```
-
-### 正規化形・読みも出す
-
-`-a` で全フィールド（正規化形・辞書形・読み・同義語グループ ID）を出力します。
-
-```sh
-$ echo "ふとんがふっとんだ" | docker run --rm -i ghcr.io/5ym/sudachi -a
-ふとん  名詞,普通名詞,一般,*,*,*        布団    ふとん  フトン  0       [13556]
-が      助詞,格助詞,*,*,*,*             が      が      ガ      0       []
-ふっとん 動詞,一般,*,*,五段-バ行,連用形-撥音便  吹き飛ぶ ふっとぶ フットン 0    []
-だ      助動詞,*,*,*,助動詞-タ,終止形-一般      た      だ      ダ      0       []
-EOS
-```
-
-### ファイルを渡す
-
-```sh
-docker run --rm -v "$PWD:/work" -w /work ghcr.io/5ym/sudachi input.txt -o output.txt
-```
-
-### その他のオプション
-
-```sh
-docker run --rm ghcr.io/5ym/sudachi --help
-```
-
-## タグ
+## Docker タグ
 
 | タグ | 内容 |
 | --- | --- |
-| `latest` | m の最新ビルド |
-| `dict-YYYYMMDD` | 同梱している SudachiDict のバージョン |
-| `sha-xxxxxxx` | コミット単位 |
+| latest | デフォルトブランチ m の最新ビルド |
+| dict-YYYYMMDD | 同梱している SudachiDict のバージョン |
+| sha-xxxxxxx | コミット単位 |
+| X.Y.Z / X.Y | Git tag vX.Y.Z に対応する semver タグ |
 
-CI は毎月 1 日に走り、新しい SudachiDict が出ていれば取り込んで焼き直します。
-対応アーキテクチャは `linux/amd64` と `linux/arm64`。
+Docker イメージは linux/amd64 と linux/arm64 の multi-platform manifest として
+GHCR に公開されます。CI は毎月 1 日に実行され、新しい SudachiDict が公開されていれば
+そのバージョンでイメージをビルドします。
 
-## カスタマイズ
+## 単体 CLI のリリース
 
-### 辞書の種類を変える
+cli-v* タグを push すると、GitHub Actions が次の実行ファイルをビルドし、
+GitHub Release に添付します。
 
-デフォルトは `core`。`small` / `full` に変えてローカルビルドできます。
+- sudachi-linux-x86_64
+- sudachi-linux-aarch64
 
-```sh
+## 辞書の種類
+
+ローカルで Docker イメージをビルドする場合、DICT_TYPE を変更できます。
+
+~~~sh
 docker build --build-arg DICT_TYPE=full -t sudachi:full .
-```
+~~~
 
-| 種類 | zip サイズ | 内容 |
-| --- | --- | --- |
-| `small` | 約 40MB | UniDic の語彙のみ |
-| `core` | 約 70MB | 基本的な固有名詞を含む（デフォルト） |
-| `full` | 約 120MB | 雑多な固有名詞まで全部 |
+| 種類 | 概要 |
+| --- | --- |
+| small | 最小構成 |
+| core | 標準構成（デフォルト） |
+| full | 固有名詞などを含む最大構成 |
 
-### ユーザー辞書を足す
+辞書のサイズや収録語彙は SudachiDict のリリースにより変わるため、固定値ではなく
+[SudachiDict の配布元](https://github.com/WorksApplications/SudachiDict)を参照してください。
 
-[sudachi.json](sudachi.json) を編集して `userDict` にパスを追加し、辞書ごとマウントします。
+## ライセンス
 
-```sh
-docker run --rm -i \
-  -v "$PWD/sudachi.json:/opt/sudachi/sudachi.json:ro" \
-  -v "$PWD/user.dic:/opt/sudachi/user.dic:ro" \
-  ghcr.io/5ym/sudachi -w
-```
-
-ユーザー辞書のビルドはイメージ内の `sudachi ubuild` で行えます。
-
-```sh
-docker run --rm -v "$PWD:/work" -w /work --entrypoint sudachi ghcr.io/5ym/sudachi \
-  ubuild -s /opt/sudachi/system.dic -o user.dic user_dict.csv
-```
-
-## 構成
-
-- ベース: `alpine`
-- sudachi.rs を musl 向けにスタティックリンクしてビルド（[Dockerfile](Dockerfile)）
-- 辞書と設定は `/opt/sudachi/` に配置
+このリポジトリのコードおよび同梱コンポーネントのライセンスは、それぞれの upstream
+プロジェクトの配布条件に従います。利用・再配布時は各プロジェクトのライセンスを確認してください。
