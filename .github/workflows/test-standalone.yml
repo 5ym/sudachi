@@ -11,8 +11,6 @@ on:
       - ".github/workflows/docker.yml"
       - "Dockerfile"
       - ".dockerignore"
-  push:
-    branches: ["feat/single-binary"]
 
 permissions:
   contents: read
