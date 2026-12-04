@@ -17,8 +17,10 @@ RUN cargo build --release
 RUN set -eux; \
     version="${DICT_VERSION:-$(cat sudachidict.version)}"; \
     case "$version" in [0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]) ;; *) echo "Invalid DICT_VERSION: $version" >&2; exit 1 ;; esac; \
-    curl -fsSL "https://d2ej7fkh96fzlu.cloudfront.net/sudachidict/sudachi-dictionary-$version-${DICT_TYPE}.zip" -o /tmp/dict.zip; \
-    unzip -p /tmp/dict.zip "*/system_${DICT_TYPE}.dic" > /tmp/system.dic; \
+    curl -fsSL "https://github.com/WorksApplications/SudachiDict/releases/download/v${version}/sudachi-dictionary-${version}-${DICT_TYPE}.zip" -o /tmp/dict.zip; \
+    entry="$(unzip -Z1 /tmp/dict.zip | awk -v name="system_${DICT_TYPE}.dic" '$0 == name || substr($0, length($0) - length(name)) == "/" name { print; exit }')"; \
+    test -n "$entry"; \
+    unzip -p /tmp/dict.zip "$entry" > /tmp/system.dic; \
     test -s /tmp/system.dic; \
     mkdir -p /out/usr/share/sudachi; \
     cp /tmp/system.dic /out/usr/share/sudachi/system.dic

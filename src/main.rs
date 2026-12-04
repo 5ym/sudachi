@@ -6,19 +6,19 @@ use std::{
 
 use clap::Parser;
 use sudachi_core::{
-    analysis::{morpheme::Morpheme, stateful_tokenizer::StatefulTokenizer, stateless_tokenizer::DictionaryAccess, Mode},
+    analysis::{morpheme::Morpheme, stateful_tokenizer::StatefulTokenizer, Mode},
     config::{Config, ConfigBuilder},
-    dic::{dictionary::JapaneseDictionary, subset::InfoSubset},
-    prelude::MorphemeList,
+    dic::{dictionary::JapaneseDictionary, subset::InfoSubset, DictionaryAccess},
+    prelude::{MorphemeList, MorphemeView},
     sentence_splitter::{SentenceSplitter, SplitSentences},
 };
 
 const DICT_VERSION: &str = include_str!("../sudachidict.version");
+const RESOURCE_VERSION: &str = "0.7.0";
 const CHAR_DEF: &[u8] = include_bytes!("../resources/char.def");
 const UNK_DEF: &[u8] = include_bytes!("../resources/unk.def");
 const REWRITE_DEF: &[u8] = include_bytes!("../resources/rewrite.def");
 const DEFAULT_CONFIG: &[u8] = include_bytes!("../resources/sudachi.json");
-const DICT_BASE_URL: &str = "https://d2ej7fkh96fzlu.cloudfront.net/sudachidict";
 
 #[derive(Parser, Debug)]
 #[command(name = "sudachi", version, about = "Japanese morphological analyzer")]
@@ -83,7 +83,7 @@ fn cache_root() -> anyhow::Result<PathBuf> {
 }
 
 fn ensure_resource(name: &str, bytes: &[u8]) -> anyhow::Result<PathBuf> {
-    let path = cache_root()?.join("resources").join(name);
+    let path = cache_root()?.join("resources").join(RESOURCE_VERSION).join(name);
     if !path.is_file() {
         let parent = path.parent().expect("cache path has parent");
         fs::create_dir_all(parent)?;
@@ -111,7 +111,7 @@ fn ensure_dictionary() -> anyhow::Result<PathBuf> {
     }
     fs::create_dir_all(&dir)?;
 
-    let url = format!("{DICT_BASE_URL}/sudachi-dictionary-{version}-core.zip");
+    let url = format!("https://github.com/WorksApplications/SudachiDict/releases/download/v{version}/sudachi-dictionary-{version}-core.zip");
     eprintln!("SudachiDict {version} を初回ダウンロード中...");
     let response = ureq::get(&url).call()
         .map_err(|e| anyhow::anyhow!("辞書のダウンロードに失敗しました ({url}): {e}"))?;
@@ -142,7 +142,7 @@ fn ensure_dictionary() -> anyhow::Result<PathBuf> {
 
 fn write_morpheme<W: Write, D: DictionaryAccess>(
     writer: &mut W,
-    morpheme: &Morpheme<D>,
+    morpheme: &Morpheme<'_, D>,
     all: bool,
 ) -> anyhow::Result<()> {
     write!(writer, "{}\t", morpheme.surface())?;
@@ -215,9 +215,9 @@ fn build_config(args: &Args, managed_dictionary: &PathBuf) -> anyhow::Result<Con
         ensure_resource("char.def", CHAR_DEF)?;
         ensure_resource("unk.def", UNK_DEF)?;
         ensure_resource("rewrite.def", REWRITE_DEF)?;
-        cache_root()?.join("resources")
+        cache_root()?.join("resources").join(RESOURCE_VERSION)
     };
-    builder = builder.resource_path(resource_dir);
+    builder = builder.prepend_resolver_root(resource_dir);
     Ok(builder.build())
 }
 
@@ -260,8 +260,8 @@ fn run() -> anyhow::Result<()> {
     let mut writer = BufWriter::new(output);
     let mut tokenizer = StatefulTokenizer::create(&dict, args.debug, args.mode);
     let subset = if args.all {
-        InfoSubset::POS_ID | InfoSubset::NORMALIZED_FORM | InfoSubset::DIC_FORM_WORD_ID
-            | InfoSubset::READING_FORM | InfoSubset::SYNONYM_GROUP_ID
+        InfoSubset::POS_ID | InfoSubset::NORMALIZED_FORM | InfoSubset::DICTIONARY_FORM
+            | InfoSubset::READING_FORM | InfoSubset::SYNONYM_GROUP_IDS
     } else {
         InfoSubset::POS_ID | InfoSubset::NORMALIZED_FORM
     };
