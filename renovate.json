@@ -6,13 +6,6 @@
   "prHourlyLimit": 0,
   "packageRules": [
     {
-      "description": "Sudachi 0.7.x has breaking API and dictionary changes despite minor/patch version numbers",
-      "matchPackageNames": ["sudachi-core"],
-      "matchUpdateTypes": ["patch", "minor"],
-      "groupName": "Cargo major dependency updates",
-      "automerge": false
-    },
-    {
       "description": "Keep compatible Cargo dependency updates consolidated and current",
       "matchUpdateTypes": ["patch", "minor"],
       "groupName": "Cargo compatible dependency updates",
@@ -22,6 +15,13 @@
       "description": "Review breaking Cargo dependency updates together",
       "matchManagers": ["cargo"],
       "matchUpdateTypes": ["major"],
+      "groupName": "Cargo major dependency updates",
+      "automerge": false
+    },
+    {
+      "description": "Sudachi 0.7.x has breaking API and dictionary changes despite minor/patch version numbers",
+      "matchPackageNames": ["sudachi-core"],
+      "matchUpdateTypes": ["patch", "minor"],
       "groupName": "Cargo major dependency updates",
       "automerge": false
     },
