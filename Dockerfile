@@ -24,6 +24,8 @@ RUN set -eux; \
     cp /tmp/system.dic /out/usr/share/sudachi/system.dic
 
 FROM debian:bookworm-slim
+RUN apt-get update && apt-get install -y --no-install-recommends libssl3 libgcc-s1 \
+    && rm -rf /var/lib/apt/lists/*
 ARG DICT_VERSION
 ARG DICT_TYPE=core
 LABEL org.opencontainers.image.title="sudachi" \
