@@ -30,8 +30,27 @@ jobs:
           branch="${GITHUB_HEAD_REF:-$GITHUB_REF_NAME}"
           cargo install --git "https://github.com/${GITHUB_REPOSITORY}" --branch "$branch"
       - name: Verify automatic dictionary download and tokenization
+        env:
+          XDG_CACHE_HOME: ${{ runner.temp }}/sudachi-cache
         run: |
           set -euo pipefail
           result="$(printf "すもももももももものうち\n" | sudachi -w)"
           test -n "$result"
           echo "$result"
+          test -s "$XDG_CACHE_HOME/sudachi/dict/$(cat sudachidict.version)/system_core.dic"
+      - name: Verify upstream-compatible options
+        env:
+          XDG_CACHE_HOME: ${{ runner.temp }}/sudachi-cache
+        run: |
+          set -euo pipefail
+          sudachi --help | grep -q -- "--split-sentences"
+          sudachi --help | grep -q -- "--config-file"
+          sudachi --help | grep -q -- "--resource_dir"
+          only="$(printf "一文目です。二文目です。\n" | sudachi --split-sentences only)"
+          test "$only" = "一文目です。二文目です。"
+          dict="$XDG_CACHE_HOME/sudachi/dict/$(cat sudachidict.version)/system_core.dic"
+          jq --arg dict "$dict" '.systemDict = $dict' resources/sudachi.json > "$RUNNER_TEMP/sudachi.json"
+          configured="$(printf "京都大学に行った。\n" | sudachi -r "$RUNNER_TEMP/sudachi.json" -p resources -l "$dict" -w)"
+          test -n "$configured"
+          printf "%s\n" "$configured"
+          printf "京都大学に行った。\n" | sudachi --split-sentences no -d >/dev/null
