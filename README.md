@@ -47,6 +47,25 @@ echo "ふとんがふっとんだ" | sudachi -a
 sudachi input.txt -o output.txt
 ~~~
 
+### 文分割・デバッグ
+
+本家CLIと同じ `--split-sentences` を利用できます。
+
+~~~sh
+sudachi --split-sentences yes input.txt
+sudachi --split-sentences no input.txt
+sudachi --split-sentences only input.txt
+sudachi --debug input.txt
+~~~
+
+### 設定ファイル・リソースディレクトリ
+
+本家CLI互換の `-r/--config-file` と `-p/--resource_dir` も利用できます。辞書は `-l/--dict` または `SUDACHI_DICT_PATH` で指定できます。
+
+~~~sh
+sudachi -r ./sudachi.json -p ./resources -l ./system.dic
+~~~
+
 ### 辞書を明示する
 
 通常は不要ですが、独自辞書を使う場合は `--dict`（`-l`）で指定できます。
