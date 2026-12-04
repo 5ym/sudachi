@@ -6,8 +6,8 @@ on:
     tags: ["v*"]
   pull_request:
   schedule:
-    # 毎月1日 03:00 UTC — 新しい SudachiDict を取り込んで焼き直す
-    - cron: "0 3 1 * *"
+    # 毎日 03:00 UTC — 辞書更新を検知。更新時だけDockerを再ビルド
+    - cron: "0 3 * * *"
   workflow_dispatch:
 
 env:
@@ -21,6 +21,7 @@ jobs:
       contents: write
     outputs:
       dict-version: ${{ steps.dict.outputs.version }}
+      dict-changed: ${{ steps.update.outputs.changed }}
     steps:
       # The scheduled/default-branch run maintains the pinned version file.
       # PR builds only resolve the latest version for validation and never push.
@@ -42,6 +43,7 @@ jobs:
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
       - name: Commit dictionary version update to m
+        id: update
         if: github.event_name != 'pull_request' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/m')
         env:
           DICT_VERSION: ${{ steps.dict.outputs.version }}
@@ -50,6 +52,7 @@ jobs:
           printf '%s\\n' "$DICT_VERSION" > sudachidict.version
           if git diff --quiet -- sudachidict.version; then
             echo "SudachiDict is already up to date ($DICT_VERSION)"
+            echo "changed=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           git config user.name "github-actions[bot]"
@@ -57,9 +60,12 @@ jobs:
           git add sudachidict.version
           git commit -m "chore: update SudachiDict to $DICT_VERSION"
           git push origin HEAD:m
+          echo "changed=true" >> "$GITHUB_OUTPUT"
 
   build:
     needs: prepare
+    # A scheduled poll with no new dictionary must not rebuild/publish the image.
+    if: github.event_name != 'schedule' || needs.prepare.outputs.dict-changed == 'true'
     permissions:
       contents: read
       packages: write
