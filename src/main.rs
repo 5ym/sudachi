@@ -1,84 +1,29 @@
 use std::{
     env,
+    error::Error,
+    ffi::OsString,
     fs::{self, File},
-    io::{self, BufRead, BufReader, BufWriter, Read, Write},
-    path::PathBuf,
+    io::{self, BufRead, BufReader, BufWriter, Read, Seek, SeekFrom, Write},
+    path::{Path, PathBuf},
 };
 
-use std::{error::Error, ffi::OsString};
-
 use sudachi_core::{
-    analysis::{morpheme::Morpheme, stateful_tokenizer::StatefulTokenizer, Mode},
+    analysis::{stateful_tokenizer::StatefulTokenizer, Mode},
     config::{Config, ConfigBuilder},
-    dic::{dictionary::JapaneseDictionary, subset::InfoSubset, DictionaryAccess},
-    prelude::{MorphemeList, MorphemeView},
+    dic::{dictionary::JapaneseDictionary, subset::InfoSubset},
+    prelude::MorphemeList,
     sentence_splitter::{SentenceSplitter, SplitSentences},
 };
 
 const DICT_VERSION: &str = include_str!("../sudachidict.version");
+const DICT_ENTRY: &str = "system_core.dic";
 const RESOURCE_VERSION: &str = "0.7.0";
-const CHAR_DEF: &[u8] = include_bytes!("../resources/char.def");
-const UNK_DEF: &[u8] = include_bytes!("../resources/unk.def");
-const REWRITE_DEF: &[u8] = include_bytes!("../resources/rewrite.def");
+const RESOURCES: [(&str, &[u8]); 3] = [
+    ("char.def", include_bytes!("../resources/char.def")),
+    ("unk.def", include_bytes!("../resources/unk.def")),
+    ("rewrite.def", include_bytes!("../resources/rewrite.def")),
+];
 const DEFAULT_CONFIG: &[u8] = include_bytes!("../resources/sudachi.json");
-
-#[derive(Debug)]
-struct Args {
-    /// Input text file (default: standard input)
-    file: Option<PathBuf>,
-    /// Split unit: A (short), B (middle), or C (named entity)
-    mode: Mode,
-    /// Path to the setting file in JSON format
-    config_file: Option<PathBuf>,
-    /// Path to the root directory of resources
-    resource_dir: Option<PathBuf>,
-    /// Output file (default: standard output)
-    output: Option<PathBuf>,
-    /// Print debug information
-    debug: bool,
-    /// Sentence splitting: yes/default, no/none, or only
-    split_sentences: SentenceSplitMode,
-    /// Print all fields
-    all: bool,
-    /// Output only surface forms
-    wakati: bool,
-    /// Use a dictionary at this path instead of the managed dictionary
-    dict: Option<PathBuf>,
-}
-
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-enum SentenceSplitMode {
-    #[default]
-    Default,
-    None,
-    Only,
-}
-
-impl std::str::FromStr for SentenceSplitMode {
-    type Err = &'static str;
-
-    fn from_str(value: &str) -> Result<Self, Self::Err> {
-        match value {
-            "yes" | "default" => Ok(Self::Default),
-            "no" | "none" => Ok(Self::None),
-            "only" => Ok(Self::Only),
-            _ => Err("expected yes, default, no, none, or only"),
-        }
-    }
-}
-
-
-type AppResult<T> = Result<T, Box<dyn Error>>;
-
-impl Default for Args {
-    fn default() -> Self {
-        Self {
-            file: None, mode: Mode::C, config_file: None, resource_dir: None,
-            output: None, debug: false, split_sentences: SentenceSplitMode::Default,
-            all: false, wakati: false, dict: None,
-        }
-    }
-}
 
 const HELP: &str = "Japanese morphological analyzer
 
@@ -101,77 +46,125 @@ Options:
   -V, --version                     Print version
 ";
 
+type AppResult<T> = Result<T, Box<dyn Error>>;
+
 fn invalid_input(message: impl Into<String>) -> Box<dyn Error> {
     Box::new(io::Error::new(io::ErrorKind::InvalidInput, message.into()))
 }
 
-fn parse_args() -> AppResult<Args> {
-    let mut args = Args::default();
-    let mut iter = env::args_os().skip(1);
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum SentenceSplitMode {
+    Default,
+    None,
+    Only,
+}
+
+impl std::str::FromStr for SentenceSplitMode {
+    type Err = &'static str;
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        match value {
+            "yes" | "default" => Ok(Self::Default),
+            "no" | "none" => Ok(Self::None),
+            "only" => Ok(Self::Only),
+            _ => Err("expected yes, default, no, none, or only"),
+        }
+    }
+}
+
+#[derive(Debug)]
+struct Args {
+    file: Option<PathBuf>,
+    mode: Mode,
+    config_file: Option<PathBuf>,
+    resource_dir: Option<PathBuf>,
+    output: Option<PathBuf>,
+    debug: bool,
+    split_sentences: SentenceSplitMode,
+    all: bool,
+    wakati: bool,
+    dict: Option<PathBuf>,
+}
+
+fn parse_args(raw_args: impl IntoIterator<Item = OsString>) -> AppResult<Args> {
+    let mut args = Args {
+        file: None,
+        mode: Mode::C,
+        config_file: None,
+        resource_dir: None,
+        output: None,
+        debug: false,
+        split_sentences: SentenceSplitMode::Default,
+        all: false,
+        wakati: false,
+        dict: None,
+    };
+    let mut iter = raw_args.into_iter();
     let mut positional_only = false;
 
     while let Some(raw) = iter.next() {
-        if raw == OsString::from("--") {
+        if !positional_only && raw == "--" {
             positional_only = true;
             continue;
         }
-        let raw_string = raw.clone().into_string().ok();
-        if positional_only || raw == OsString::from("-") || raw_string.as_ref().is_none_or(|value| !value.starts_with('-')) {
+        // Plain words, "-", non-UTF-8 arguments and anything after "--" name the input file.
+        let option = raw.to_str().filter(|text| !positional_only && *text != "-" && text.starts_with('-')).map(str::to_owned);
+        let Some(raw) = option else {
             if args.file.replace(PathBuf::from(raw)).is_some() {
                 return Err(invalid_input("only one input file may be specified"));
             }
             continue;
-        }
+        };
 
-        let raw = raw_string.expect("option arguments are valid UTF-8");
-        if raw.starts_with('-') && !raw.starts_with("--") && raw.len() > 2 {
-            let short = &raw[1..];
-            if short.chars().all(|c| matches!(c, 'd' | 'a' | 'w')) {
-                for flag in short.chars() {
-                    match flag {
-                        'd' => args.debug = true,
-                        'a' => args.all = true,
-                        'w' => args.wakati = true,
-                        _ => unreachable!(),
-                    }
+        // Grouped boolean short flags such as -aw.
+        if !raw.starts_with("--") && raw.len() > 2 && raw[1..].chars().all(|c| matches!(c, 'd' | 'a' | 'w')) {
+            for flag in raw[1..].chars() {
+                match flag {
+                    'd' => args.debug = true,
+                    'a' => args.all = true,
+                    _ => args.wakati = true,
                 }
-                continue;
             }
+            continue;
         }
-        let attached_option = raw.get(..2).filter(|option| matches!(*option, "-m" | "-r" | "-p" | "-o" | "-l"));
+        // Values may be attached (-mC, -m=C, --mode=C) or given as the next argument.
         let (option, inline_value) = if !raw.starts_with("--") && raw.len() > 2 {
-            if let Some(option) = attached_option {
-                (option, Some(OsString::from(raw[2..].strip_prefix('=').unwrap_or(&raw[2..]))))
-            } else {
-                (raw.as_str(), None)
+            match raw.get(..2).filter(|option| matches!(*option, "-m" | "-r" | "-p" | "-o" | "-l")) {
+                Some(option) => (option, Some(OsString::from(raw[2..].strip_prefix('=').unwrap_or(&raw[2..])))),
+                None => (raw.as_str(), None),
             }
         } else {
             raw.split_once('=').map_or((raw.as_str(), None), |(a, b)| (a, Some(OsString::from(b))))
         };
-        let mut value = |name: &str| -> AppResult<OsString> {
-            inline_value.clone().or_else(|| iter.next())
-                .ok_or_else(|| invalid_input(format!("{name} requires a value")))
+        let has_value = inline_value.is_some();
+        let mut value = || -> AppResult<OsString> {
+            inline_value.clone().or_else(|| iter.next()).ok_or_else(|| invalid_input(format!("{option} requires a value")))
         };
+        let utf8 = |value: OsString, what: &str| value.into_string().map_err(|_| invalid_input(format!("{what} must be valid UTF-8")));
         match option {
-            "-h" | "--help" => { print!("{HELP}"); std::process::exit(0); }
-            "-V" | "--version" => { println!("sudachi {}", env!("CARGO_PKG_VERSION")); std::process::exit(0); }
-            "-d" | "--debug" if inline_value.is_none() => args.debug = true,
-            "-a" | "--all" if inline_value.is_none() => args.all = true,
-            "-w" | "--wakati" if inline_value.is_none() => args.wakati = true,
+            "-h" | "--help" => {
+                print!("{HELP}");
+                std::process::exit(0);
+            }
+            "-V" | "--version" => {
+                println!("sudachi {}", env!("CARGO_PKG_VERSION"));
+                std::process::exit(0);
+            }
+            "-d" | "--debug" if !has_value => args.debug = true,
+            "-a" | "--all" if !has_value => args.all = true,
+            "-w" | "--wakati" if !has_value => args.wakati = true,
             "-m" | "--mode" => {
-                let v = value(option)?;
-                let v = v.to_str().ok_or_else(|| invalid_input("mode must be valid UTF-8"))?;
-                args.mode = v.parse().map_err(|e| invalid_input(format!("invalid mode: {e}")))?;
+                args.mode = utf8(value()?, "mode")?.parse().map_err(|e| invalid_input(format!("invalid mode: {e}")))?;
             }
-            "-r" | "--config-file" => args.config_file = Some(PathBuf::from(value(option)?)),
-            "-p" | "--resource_dir" => args.resource_dir = Some(PathBuf::from(value(option)?)),
-            "-o" | "--output" => args.output = Some(PathBuf::from(value(option)?)),
-            "-l" | "--dict" => args.dict = Some(PathBuf::from(value(option)?)),
             "--split-sentences" => {
-                let v = value(option)?;
-                let v = v.to_str().ok_or_else(|| invalid_input("split mode must be valid UTF-8"))?;
-                args.split_sentences = v.parse().map_err(|e| invalid_input(format!("invalid --split-sentences value: {e}")))?;
+                args.split_sentences = utf8(value()?, "split mode")?
+                    .parse()
+                    .map_err(|e| invalid_input(format!("invalid --split-sentences value: {e}")))?;
             }
+            "-r" | "--config-file" => args.config_file = Some(value()?.into()),
+            "-p" | "--resource_dir" => args.resource_dir = Some(value()?.into()),
+            "-o" | "--output" => args.output = Some(value()?.into()),
+            "-l" | "--dict" => args.dict = Some(value()?.into()),
             _ => return Err(invalid_input(format!("unknown or invalid option: {option}\nTry 'sudachi --help' for usage."))),
         }
     }
@@ -181,8 +174,8 @@ fn parse_args() -> AppResult<Args> {
 fn cache_root() -> AppResult<PathBuf> {
     let base = if cfg!(target_os = "windows") {
         env::var_os("LOCALAPPDATA")
-            .or_else(|| env::var_os("USERPROFILE").map(|home| PathBuf::from(home).join("AppData").join("Local").into_os_string()))
             .map(PathBuf::from)
+            .or_else(|| env::var_os("USERPROFILE").map(|home| PathBuf::from(home).join("AppData").join("Local")))
     } else if cfg!(target_os = "macos") {
         env::var_os("HOME").map(|home| PathBuf::from(home).join("Library").join("Caches"))
     } else {
@@ -195,21 +188,39 @@ fn cache_root() -> AppResult<PathBuf> {
     Ok(base.join("sudachi"))
 }
 
-fn ensure_resource(name: &str, bytes: &[u8]) -> AppResult<PathBuf> {
-    let path = cache_root()?.join("resources").join(RESOURCE_VERSION).join(name);
-    if !path.is_file() {
-        let parent = path.parent().expect("cache path has parent");
-        fs::create_dir_all(parent)?;
-        let mut temp = tempfile::NamedTempFile::new_in(parent)?;
-        temp.write_all(bytes)?;
-        temp.as_file().sync_all()?;
-        match temp.persist(&path) {
-            Ok(_) => {}
-            Err(_e) if path.is_file() => {}
-            Err(e) => return Err(e.error.into()),
+fn is_nonempty_file(path: &Path) -> bool {
+    fs::metadata(path).is_ok_and(|meta| meta.is_file() && meta.len() > 0)
+}
+
+/// Writes `path` through a process-unique staging file and a rename, so readers never see a partial file.
+/// Losing a race to another process that created the same file is not an error.
+fn write_atomic(path: &Path, fill: impl FnOnce(&mut File) -> AppResult<()>) -> AppResult<()> {
+    let staged = path.with_extension(format!("{}.tmp", std::process::id()));
+    let result: AppResult<()> = File::create(&staged).map_err(Into::into).and_then(|mut file| {
+        fill(&mut file)?;
+        file.sync_all()?;
+        drop(file);
+        fs::rename(&staged, path).map_err(Into::into)
+    });
+    if result.is_err() {
+        let _ = fs::remove_file(&staged);
+        if is_nonempty_file(path) {
+            return Ok(());
         }
     }
-    Ok(path)
+    result
+}
+
+fn ensure_resources() -> AppResult<PathBuf> {
+    let dir = cache_root()?.join("resources").join(RESOURCE_VERSION);
+    for (name, bytes) in RESOURCES {
+        let path = dir.join(name);
+        if !path.is_file() {
+            fs::create_dir_all(&dir)?;
+            write_atomic(&path, |file| Ok(file.write_all(bytes)?))?;
+        }
+    }
+    Ok(dir)
 }
 
 fn ensure_dictionary() -> AppResult<PathBuf> {
@@ -217,203 +228,208 @@ fn ensure_dictionary() -> AppResult<PathBuf> {
     if version.len() != 8 || !version.bytes().all(|b| b.is_ascii_digit()) {
         return Err(invalid_input(format!("invalid bundled SudachiDict version: {version}")));
     }
-
     let dir = cache_root()?.join("dict").join(version);
-    let dictionary = dir.join("system_core.dic");
-    if dictionary.is_file() {
-        if fs::metadata(&dictionary)?.len() > 0 {
-            return Ok(dictionary);
-        }
-        fs::remove_file(&dictionary)?;
+    let dictionary = dir.join(DICT_ENTRY);
+    if is_nonempty_file(&dictionary) {
+        return Ok(dictionary);
     }
     fs::create_dir_all(&dir)?;
 
     let url = format!("https://github.com/WorksApplications/SudachiDict/releases/download/v{version}/sudachi-dictionary-{version}-core.zip");
     eprintln!("SudachiDict {version} を初回ダウンロード中...");
-    let response = ureq::get(&url).call()
+    let response = ureq::get(&url)
+        .call()
         .map_err(|e| invalid_input(format!("辞書のダウンロードに失敗しました ({url}): {e}")))?;
-    let mut archive_file = tempfile::NamedTempFile::new_in(&dir)?;
-    io::copy(&mut response.into_body().into_reader(), &mut archive_file)?;
-    let mut archive = zip::ZipArchive::new(archive_file.reopen()?)?;
-    let entry_index = (0..archive.len())
-        .find(|&i| archive.by_index(i).map(|f| f.name().map(|name| name.ends_with("/system_core.dic") || name == "system_core.dic").unwrap_or(false)).unwrap_or(false))
-        .ok_or_else(|| invalid_input("ダウンロードした辞書ZIPに system_core.dic がありません"))?;
-    let mut entry = archive.by_index(entry_index)?;
-    if entry.size() == 0 {
-        return Err(invalid_input("ダウンロードした system_core.dic が空です"));
-    }
-
-    let mut staged = tempfile::NamedTempFile::new_in(&dir)?;
-    io::copy(&mut entry, &mut staged)?;
-    staged.as_file().sync_all()?;
-    match staged.persist(&dictionary) {
-        Ok(_) => {}
-        Err(_e) if dictionary.is_file() && fs::metadata(&dictionary)?.len() > 0 => {}
-        Err(e) => return Err(e.error.into()),
-    }
+    let archive_path = dir.join(format!("download.{}.zip", std::process::id()));
+    let result: AppResult<()> = File::options()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .open(&archive_path)
+        .map_err(Into::into)
+        .and_then(|mut archive| {
+            io::copy(&mut response.into_body().into_reader(), &mut archive)?;
+            write_atomic(&dictionary, |out| extract_zip_entry(&mut archive, DICT_ENTRY, out))
+        });
+    let _ = fs::remove_file(&archive_path);
+    result?;
     eprintln!("辞書を保存しました: {}", dictionary.display());
     Ok(dictionary)
 }
 
-fn write_morpheme<W: Write, D: DictionaryAccess>(
-    writer: &mut W,
-    morpheme: &Morpheme<'_, D>,
-    all: bool,
-) -> AppResult<()> {
-    write!(writer, "{}\t", morpheme.surface())?;
-    let pos = morpheme.part_of_speech();
-    for (i, item) in pos.iter().enumerate() {
-        if i > 0 { write!(writer, ",")?; }
-        write!(writer, "{item}")?;
-    }
-    write!(writer, "\t{}", morpheme.normalized_form())?;
-    if all {
-        write!(writer, "\t{}\t{}\t{}\t{:?}",
-            morpheme.dictionary_form(),
-            morpheme.reading_form(),
-            morpheme.dictionary_id(),
-            morpheme.synonym_group_ids())?;
-        if morpheme.is_oov() { write!(writer, "\t(OOV)")?; }
-    }
-    writeln!(writer)?;
-    Ok(())
+fn le16(bytes: &[u8], at: usize) -> usize {
+    u16::from_le_bytes([bytes[at], bytes[at + 1]]).into()
 }
 
-fn tokenize_and_write<W: Write>(
-    input: &str,
-    tokenizer: &mut StatefulTokenizer<&JapaneseDictionary>,
-    morphemes: &mut MorphemeList<&JapaneseDictionary>,
-    writer: &mut W,
-    args: &Args,
-) -> AppResult<()> {
-    tokenizer.reset().push_str(input);
-    tokenizer.do_tokenize()
-        .map_err(|e| invalid_input(format!("形態素解析に失敗しました: {e}")))?;
-    morphemes.collect_results(tokenizer)
-        .map_err(|e| invalid_input(format!("解析結果を取得できません: {e}")))?;
+fn le32(bytes: &[u8], at: usize) -> u64 {
+    u32::from_le_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]]).into()
+}
 
-    if args.wakati {
-        for (i, morpheme) in morphemes.iter().enumerate() {
-            if i > 0 { write!(writer, " ")?; }
-            write!(writer, "{}", morpheme.surface())?;
+/// Copies the first ZIP entry named `name` (at any depth) to `out`.
+/// Supports stored and deflated entries without ZIP64, which covers SudachiDict archives.
+fn extract_zip_entry(archive: &mut File, name: &str, out: &mut File) -> AppResult<()> {
+    let bad = |what: &str| invalid_input(format!("辞書 ZIP を読めません: {what}"));
+
+    // End of central directory record: 22 bytes plus a comment of up to 64 KiB.
+    let tail_len = archive.metadata()?.len().min(22 + 0xFFFF);
+    archive.seek(SeekFrom::End(-(tail_len as i64)))?;
+    let mut tail = vec![0; tail_len as usize];
+    archive.read_exact(&mut tail)?;
+    let eocd = tail.windows(4).rposition(|w| w == b"PK\x05\x06").filter(|&at| tail.len() - at >= 22).ok_or_else(|| bad("終端レコードがありません"))?;
+    let (cd_size, cd_offset) = (le32(&tail, eocd + 12), le32(&tail, eocd + 16));
+    if cd_offset == 0xFFFF_FFFF {
+        return Err(bad("ZIP64 には対応していません"));
+    }
+
+    let mut cd = vec![0; cd_size as usize];
+    archive.seek(SeekFrom::Start(cd_offset))?;
+    archive.read_exact(&mut cd)?;
+    let mut at = 0;
+    while cd.len() - at >= 46 && cd[at..at + 4] == *b"PK\x01\x02" {
+        let (method, packed, size) = (le16(&cd, at + 10), le32(&cd, at + 20), le32(&cd, at + 24));
+        let name_end = at + 46 + le16(&cd, at + 28);
+        let entry_name = cd.get(at + 46..name_end).ok_or_else(|| bad("中央ディレクトリが壊れています"))?;
+        let local_offset = le32(&cd, at + 42);
+        at = name_end + le16(&cd, at + 30) + le16(&cd, at + 32);
+        if !(entry_name == name.as_bytes() || entry_name.ends_with(format!("/{name}").as_bytes())) {
+            continue;
         }
-        writeln!(writer)?;
-    } else {
-        for morpheme in morphemes.iter() {
-            write_morpheme(writer, &morpheme, args.all)?;
+        if size == 0 {
+            return Err(invalid_input(format!("ダウンロードした {name} が空です")));
         }
-        writeln!(writer, "EOS")?;
+        if [packed, size, local_offset].contains(&0xFFFF_FFFF) {
+            return Err(bad("ZIP64 には対応していません"));
+        }
+
+        let mut local = [0; 30];
+        archive.seek(SeekFrom::Start(local_offset))?;
+        archive.read_exact(&mut local)?;
+        if local[..4] != *b"PK\x03\x04" {
+            return Err(bad("ローカルヘッダーが壊れています"));
+        }
+        archive.seek(SeekFrom::Current((le16(&local, 26) + le16(&local, 28)) as i64))?;
+        let mut data = Read::by_ref(archive).take(packed);
+        let copied = match method {
+            0 => io::copy(&mut data, out)?,
+            8 => io::copy(&mut flate2::read::DeflateDecoder::new(data), out)?,
+            _ => return Err(bad(&format!("圧縮方式 {method} には対応していません"))),
+        };
+        if copied != size {
+            return Err(bad("展開したサイズが合いません"));
+        }
+        return Ok(());
     }
-    Ok(())
+    Err(invalid_input(format!("ダウンロードした辞書 ZIP に {name} がありません")))
 }
 
-fn config_has_system_dict(value: &serde_json::Value) -> bool {
-    value.get("systemDict").or_else(|| value.get("system")).is_some_and(|value| !value.is_null())
-}
-
-fn build_config(args: &Args, managed_dictionary: &PathBuf, has_system_dict: bool) -> AppResult<Config> {
-    let mut builder = if let Some(path) = args.config_file.as_ref() {
-        ConfigBuilder::from_file(path)?
-    } else {
-        ConfigBuilder::from_bytes(DEFAULT_CONFIG)?
+fn build_config(args: &Args) -> AppResult<Config> {
+    let builder = match args.config_file.as_ref() {
+        Some(path) => ConfigBuilder::from_file(path)?,
+        None => ConfigBuilder::from_bytes(DEFAULT_CONFIG)?,
     };
-
-    let override_dict = args.dict.clone()
-        .or_else(|| std::env::var_os("SUDACHI_DICT_PATH").map(PathBuf::from));
-    if let Some(path) = override_dict {
-        builder = builder.system_dict(path);
-    } else if !has_system_dict {
-        builder = builder.system_dict(managed_dictionary.clone());
-    }
-
-    let resource_dir = if let Some(path) = args.resource_dir.as_ref() {
-        path.clone()
-    } else {
-        ensure_resource("char.def", CHAR_DEF)?;
-        ensure_resource("unk.def", UNK_DEF)?;
-        ensure_resource("rewrite.def", REWRITE_DEF)?;
-        cache_root()?.join("resources").join(RESOURCE_VERSION)
+    let resource_dir = match args.resource_dir.clone() {
+        Some(path) => path,
+        None => ensure_resources()?,
     };
-    builder = builder.prepend_resolver_root(resource_dir);
-    Ok(builder.build())
-}
+    let mut config = builder.prepend_resolver_root(resource_dir).build();
 
-fn run() -> AppResult<()> {
-    let args = parse_args()?;
-
-    let explicit_dict = args.dict.clone()
-        .or_else(|| std::env::var_os("SUDACHI_DICT_PATH").map(PathBuf::from));
-    if let Some(path) = explicit_dict.as_ref() {
+    let explicit_dict = args.dict.clone().or_else(|| env::var_os("SUDACHI_DICT_PATH").map(PathBuf::from));
+    if let Some(path) = explicit_dict {
         if !path.is_file() {
             return Err(invalid_input(format!("指定された辞書ファイルがありません: {}", path.display())));
         }
+        config.system_dict = Some(path);
+    } else if args.config_file.is_none() || config.system_dict.is_none() {
+        // The bundled config's systemDict is a placeholder; a user config without one also gets the managed dictionary.
+        config.system_dict = Some(ensure_dictionary()?);
     }
+    Ok(config)
+}
 
-    let has_system_dict = if explicit_dict.is_none() {
-        if let Some(config_path) = args.config_file.as_ref() {
-            let value: serde_json::Value = serde_json::from_reader(File::open(config_path)?)?;
-            config_has_system_dict(&value)
-        } else {
-            false
+fn write_morphemes<W: Write>(writer: &mut W, morphemes: &MorphemeList<&JapaneseDictionary>, args: &Args) -> io::Result<()> {
+    if args.wakati {
+        for (i, morpheme) in morphemes.iter().enumerate() {
+            if i > 0 {
+                writer.write_all(b" ")?;
+            }
+            writer.write_all(morpheme.surface().as_bytes())?;
         }
-    } else {
-        false
-    };
-    let managed_dictionary = if explicit_dict.is_some() || has_system_dict {
-        explicit_dict.unwrap_or_default()
-    } else {
-        ensure_dictionary()?
-    };
+        return writer.write_all(b"\n");
+    }
+    for morpheme in morphemes.iter() {
+        write!(writer, "{}\t{}\t{}", morpheme.surface(), morpheme.part_of_speech().join(","), morpheme.normalized_form())?;
+        if args.all {
+            write!(
+                writer,
+                "\t{}\t{}\t{}\t{:?}\t{}",
+                morpheme.dictionary_form(),
+                morpheme.reading_form(),
+                morpheme.dictionary_id(),
+                morpheme.synonym_group_ids(),
+                if morpheme.is_oov() { "(OOV)" } else { "" },
+            )?;
+        }
+        writer.write_all(b"\n")?;
+    }
+    writer.write_all(b"EOS\n")
+}
 
-    let config = build_config(&args, &managed_dictionary, has_system_dict)?;
-    let dict = JapaneseDictionary::from_cfg(&config)
-        .map_err(|e| invalid_input(format!("辞書を読み込めません: {e:?}")))?;
+fn run() -> AppResult<()> {
+    let args = parse_args(env::args_os().skip(1))?;
+    let config = build_config(&args)?;
+    let dict = JapaneseDictionary::from_cfg(&config).map_err(|e| invalid_input(format!("辞書を読み込めません: {e:?}")))?;
 
     let input: Box<dyn Read> = match args.file.as_ref() {
-        Some(path) => Box::new(File::open(path)
-            .map_err(|e| invalid_input(format!("入力ファイルを開けません {}: {e}", path.display())))?),
+        Some(path) => Box::new(File::open(path).map_err(|e| invalid_input(format!("入力ファイルを開けません {}: {e}", path.display())))?),
         None => Box::new(io::stdin()),
     };
     let output: Box<dyn Write> = match args.output.as_ref() {
-        Some(path) => Box::new(File::create(path)
-            .map_err(|e| invalid_input(format!("出力ファイルを開けません {}: {e}", path.display())))?),
+        Some(path) => Box::new(File::create(path).map_err(|e| invalid_input(format!("出力ファイルを開けません {}: {e}", path.display())))?),
         None => Box::new(io::stdout()),
     };
     let mut reader = BufReader::new(input);
     let mut writer = BufWriter::new(output);
     let mut tokenizer = StatefulTokenizer::create(&dict, args.debug, args.mode);
-    let subset = if args.all {
-        InfoSubset::POS_ID | InfoSubset::NORMALIZED_FORM | InfoSubset::DICTIONARY_FORM
-            | InfoSubset::READING_FORM | InfoSubset::SYNONYM_GROUP_IDS
-    } else {
-        InfoSubset::POS_ID | InfoSubset::NORMALIZED_FORM
-    };
-    tokenizer.set_subset(subset);
+    tokenizer.set_subset(match (args.wakati, args.all) {
+        (true, _) => InfoSubset::empty(),
+        (false, false) => InfoSubset::POS_ID | InfoSubset::NORMALIZED_FORM,
+        (false, true) => {
+            InfoSubset::POS_ID | InfoSubset::NORMALIZED_FORM | InfoSubset::DICTIONARY_FORM | InfoSubset::READING_FORM | InfoSubset::SYNONYM_GROUP_IDS
+        }
+    });
     let mut morphemes = MorphemeList::empty(&dict);
     let splitter = SentenceSplitter::new().with_checker(dict.lexicon());
+    let mut analyze = |text: &str, writer: &mut BufWriter<Box<dyn Write>>| -> AppResult<()> {
+        tokenizer.reset().push_str(text);
+        tokenizer.do_tokenize().map_err(|e| invalid_input(format!("形態素解析に失敗しました: {e}")))?;
+        morphemes.collect_results(&mut tokenizer).map_err(|e| invalid_input(format!("解析結果を取得できません: {e}")))?;
+        Ok(write_morphemes(writer, &morphemes, &args)?)
+    };
 
     let mut line = String::new();
     while reader.read_line(&mut line)? > 0 {
-        let input = line.trim_end_matches(['\r', '\n']);
+        let text = line.trim_end_matches(['\r', '\n']);
         match args.split_sentences {
+            // Like upstream, sentences are written back to back without separators.
             SentenceSplitMode::Only => {
-                for (_, sentence) in splitter.split(input) {
+                for (_, sentence) in splitter.split(text) {
                     writer.write_all(sentence.as_bytes())?;
                 }
             }
             SentenceSplitMode::Default => {
-                for (_, sentence) in splitter.split(input) {
-                    tokenize_and_write(sentence, &mut tokenizer, &mut morphemes, &mut writer, &args)?;
+                for (_, sentence) in splitter.split(text) {
+                    analyze(sentence, &mut writer)?;
                 }
             }
-            SentenceSplitMode::None => {
-                tokenize_and_write(input, &mut tokenizer, &mut morphemes, &mut writer, &args)?;
-            }
+            SentenceSplitMode::None => analyze(text, &mut writer)?,
         }
-        writer.flush()?;
+        if args.output.is_none() {
+            writer.flush()?;
+        }
         line.clear();
     }
-    Ok(())
+    Ok(writer.flush()?)
 }
 
 fn main() {
@@ -427,15 +443,89 @@ fn main() {
 mod tests {
     use super::*;
 
-    #[test]
-    fn null_system_dictionary_uses_managed_dictionary() {
-        assert!(!config_has_system_dict(&serde_json::json!({ "systemDict": null })));
-        assert!(!config_has_system_dict(&serde_json::json!({ "system": null })));
+    fn system_dict(json: &str) -> Option<PathBuf> {
+        ConfigBuilder::from_bytes(json.as_bytes()).unwrap().build().system_dict
     }
 
     #[test]
-    fn configured_system_dictionary_is_detected() {
-        assert!(config_has_system_dict(&serde_json::json!({ "systemDict": "system.dic" })));
-        assert!(config_has_system_dict(&serde_json::json!({ "system": "system.dic" })));
+    fn config_system_dictionary_detection() {
+        assert_eq!(system_dict(r#"{ "systemDict": null }"#), None);
+        assert_eq!(system_dict(r#"{ "system": null }"#), None);
+        assert_eq!(system_dict(r#"{ "systemDict": "system.dic" }"#), Some("system.dic".into()));
+        assert_eq!(system_dict(r#"{ "system": "system.dic" }"#), Some("system.dic".into()));
+    }
+
+    fn parse(list: &[&str]) -> Args {
+        parse_args(list.iter().map(OsString::from)).unwrap()
+    }
+
+    #[test]
+    fn options_and_input_file() {
+        let args = parse(&["-mA", "-aw", "--split-sentences=only", "-o", "out.txt", "--dict=x.dic", "--", "-in.txt"]);
+        assert_eq!(args.mode, Mode::A);
+        assert!(args.all && args.wakati && !args.debug);
+        assert_eq!(args.split_sentences, SentenceSplitMode::Only);
+        assert_eq!(args.output, Some("out.txt".into()));
+        assert_eq!(args.dict, Some("x.dic".into()));
+        assert_eq!(args.file, Some("-in.txt".into()));
+        assert_eq!(parse(&["-m=B", "in.txt"]).mode, Mode::B);
+        assert!(parse_args(["a.txt", "b.txt"].map(OsString::from)).is_err());
+        assert!(parse_args(["--wakati=yes"].map(OsString::from)).is_err());
+        assert!(parse_args(["-m"].map(OsString::from)).is_err());
+    }
+
+    /// Builds a one-entry ZIP the way common tools lay it out.
+    fn zip_with(name: &str, method: u16, data: &[u8], size: u32) -> Vec<u8> {
+        let mut zip = Vec::new();
+        zip.extend_from_slice(b"PK\x03\x04\x14\x00\x00\x00");
+        zip.extend_from_slice(&method.to_le_bytes());
+        zip.extend_from_slice(&[0; 8]);
+        zip.extend_from_slice(&(data.len() as u32).to_le_bytes());
+        zip.extend_from_slice(&size.to_le_bytes());
+        zip.extend_from_slice(&(name.len() as u16).to_le_bytes());
+        zip.extend_from_slice(&[0; 2]);
+        zip.extend_from_slice(name.as_bytes());
+        zip.extend_from_slice(data);
+        let cd_offset = zip.len() as u32;
+        zip.extend_from_slice(b"PK\x01\x02\x14\x00\x14\x00\x00\x00");
+        zip.extend_from_slice(&method.to_le_bytes());
+        zip.extend_from_slice(&[0; 8]);
+        zip.extend_from_slice(&(data.len() as u32).to_le_bytes());
+        zip.extend_from_slice(&size.to_le_bytes());
+        zip.extend_from_slice(&(name.len() as u16).to_le_bytes());
+        zip.extend_from_slice(&[0; 12]);
+        zip.extend_from_slice(&0u32.to_le_bytes());
+        zip.extend_from_slice(name.as_bytes());
+        let cd_size = zip.len() as u32 - cd_offset;
+        zip.extend_from_slice(b"PK\x05\x06\x00\x00\x00\x00\x01\x00\x01\x00");
+        zip.extend_from_slice(&cd_size.to_le_bytes());
+        zip.extend_from_slice(&cd_offset.to_le_bytes());
+        zip.extend_from_slice(&[0; 2]);
+        zip
+    }
+
+    fn extract(zip: &[u8]) -> AppResult<Vec<u8>> {
+        let dir = env::temp_dir().join(format!("sudachi-test-{}-{}", std::process::id(), zip.len()));
+        fs::create_dir_all(&dir)?;
+        let (archive_path, out_path) = (dir.join("a.zip"), dir.join("out"));
+        fs::write(&archive_path, zip)?;
+        let result = extract_zip_entry(&mut File::open(&archive_path)?, DICT_ENTRY, &mut File::create(&out_path)?).and_then(|_| Ok(fs::read(&out_path)?));
+        let _ = fs::remove_dir_all(&dir);
+        result
+    }
+
+    #[test]
+    fn extracts_stored_and_deflated_entries() {
+        let body = b"dictionary bytes dictionary bytes dictionary bytes";
+        let stored = zip_with("sudachi-dictionary-20261015/system_core.dic", 0, body, body.len() as u32);
+        assert_eq!(extract(&stored).unwrap(), body);
+
+        let mut encoder = flate2::write::DeflateEncoder::new(Vec::new(), flate2::Compression::default());
+        encoder.write_all(body).unwrap();
+        let deflated = zip_with("system_core.dic", 8, &encoder.finish().unwrap(), body.len() as u32);
+        assert_eq!(extract(&deflated).unwrap(), body);
+
+        assert!(extract(&zip_with("dir/system_full.dic", 0, body, body.len() as u32)).is_err());
+        assert!(extract(&zip_with("system_core.dic", 0, body, body.len() as u32 + 1)).is_err());
     }
 }

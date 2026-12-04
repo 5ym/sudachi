@@ -6,9 +6,9 @@
   "prHourlyLimit": 0,
   "packageRules": [
     {
-      "description": "Keep compatible Cargo dependency updates consolidated and current",
+      "description": "Group and automerge compatible updates of every manager (Cargo, Actions, Docker, SudachiDict)",
       "matchUpdateTypes": ["patch", "minor"],
-      "groupName": "Cargo compatible dependency updates",
+      "groupName": "compatible dependency updates",
       "automerge": true
     },
     {
