@@ -164,11 +164,11 @@ done
     cargo build --release -p sudachi-cli --features bake_dictionary
     BIN="target/release/sudachi"
   fi
-  cp "$BIN" "$WORK/sudachi"
+  cp "$BIN" "$WORK/sudachi-cli-bin"
 )
 
 OUT="${OUTPUT:-$ROOT/dist/sudachi}"
 mkdir -p "$(dirname "$OUT")"
-cp "$WORK/sudachi" "$OUT"
+cp "$WORK/sudachi-cli-bin" "$OUT"
 chmod +x "$OUT"
 echo "Built self-contained executable: $OUT"
