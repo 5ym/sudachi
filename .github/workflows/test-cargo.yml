@@ -30,9 +30,11 @@ jobs:
           branch="${GITHUB_HEAD_REF:-$GITHUB_REF_NAME}"
           cargo install --git "https://github.com/${GITHUB_REPOSITORY}" --branch "$branch"
       - name: Generate reproducible Cargo lockfile
+        if: matrix.runner == 'ubuntu-24.04'
         run: cargo generate-lockfile
 
       - name: Upload generated Cargo lockfile
+        if: matrix.runner == 'ubuntu-24.04'
         uses: actions/upload-artifact@v7
         with:
           name: generated-cargo-lock
