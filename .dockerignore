@@ -1,4 +1,8 @@
 *
-!sudachi.json
-!build-binary.sh
+!Cargo.toml
+!Cargo.lock
+!src/
+!src/**
+!resources/
+!resources/**
 !sudachidict.version
