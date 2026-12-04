@@ -4,7 +4,7 @@
 
 ## Install
 
-Rust 1.89 以上と Cargo をインストールした環境で:
+Rust 1.89 以降と Cargo をインストールした環境で:
 
 ~~~sh
 cargo install --git https://github.com/5ym/sudachi
