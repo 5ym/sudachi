@@ -25,27 +25,35 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
+      - name: Generate reproducible dependency lockfile
+        run: cargo generate-lockfile
+      - name: Run unit tests
+        if: matrix.runner == 'ubuntu-24.04'
+        run: cargo test --locked
       - name: Install from this repository
         run: |
           branch="${GITHUB_HEAD_REF:-$GITHUB_REF_NAME}"
           cargo install --git "https://github.com/${GITHUB_REPOSITORY}" --branch "$branch"
+      - name: Upload generated Cargo.lock
+        uses: actions/upload-artifact@v7
+        with:
+          name: cargo-lockfile-${{ matrix.runner }}
+          path: Cargo.lock
+          if-no-files-found: error
+          retention-days: 1
       - name: Verify automatic dictionary download and tokenization
         env:
           XDG_CACHE_HOME: ${{ runner.temp }}/sudachi-cache
         run: |
           set -euo pipefail
           result="$(printf "すもももももももものうち\n" | sudachi -w)"
+          attached="$(printf "すもももももももものうち\n" | sudachi -mC -w)"
+          grouped="$(printf "すもももももももものうち\n" | sudachi -aw)"
           test -n "$result"
+          test -n "$attached"
+          test -n "$grouped"
           echo "$result"
           test -s "$XDG_CACHE_HOME/sudachi/dict/$(cat sudachidict.version)/system_core.dic"
-      - name: Install declared MSRV
-        if: matrix.runner == 'ubuntu-24.04'
-        uses: dtolnay/rust-toolchain@1.89
-
-      - name: Verify build with declared MSRV
-        if: matrix.runner == 'ubuntu-24.04'
-        run: cargo check
-
       - name: Verify upstream-compatible options
         env:
           XDG_CACHE_HOME: ${{ runner.temp }}/sudachi-cache
@@ -62,3 +70,46 @@ jobs:
           test -n "$configured"
           printf "%s\n" "$configured"
           printf "京都大学に行った。\n" | sudachi --split-sentences no -d >/dev/null
+
+  msrv:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@1.89
+      - name: Resolve dependencies
+        run: cargo generate-lockfile
+      - name: Verify minimum supported Rust version
+        run: cargo check --locked
+
+  commit-lockfile:
+    needs: install-and-smoke-test
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.head_ref }}
+      - uses: actions/download-artifact@v8
+        with:
+          name: cargo-lockfile-ubuntu-24.04
+      - name: Commit generated Cargo.lock
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Cargo.lock
+          if ! git diff --cached --quiet; then
+            git commit -m "chore: add Cargo.lock"
+            branch="${{ github.head_ref }}"
+            for attempt in 1 2 3; do
+              git fetch origin "$branch"
+              git rebase "origin/$branch"
+              if git push origin "HEAD:$branch"; then
+                exit 0
+              fi
+            done
+            echo "Failed to push Cargo.lock after rebasing onto the latest PR branch" >&2
+            exit 1
+          fi
