@@ -75,11 +75,14 @@ fn materialize_embedded_assets() -> TempDir {
         ("char.def", BAKED_CHAR_DEF_BYTES),
         ("unk.def", BAKED_UNK_DEF_BYTES),
         ("rewrite.def", BAKED_REWRITE_DEF_BYTES),
-        ("sudachi.json", BAKED_CONFIG_BYTES),
     ] {
         fs::write(dir.path().join(name), bytes)
             .unwrap_or_else(|e| panic!("Failed to materialize embedded {name}: {e}"));
     }
+    let config = String::from_utf8_lossy(BAKED_CONFIG_BYTES)
+        .replace("__SUDACHI_RESOURCE_DIR__", dir.path().to_str().expect("temporary path is not UTF-8"));
+    fs::write(dir.path().join("sudachi.json"), config)
+        .expect("Failed to materialize embedded sudachi.json");
     dir
 }
 """
@@ -154,11 +157,18 @@ done
 
 (
   cd "$WORK"
-  cargo build --release -p sudachi-cli --features bake_dictionary
+  if [ -n "${RUST_TARGET:-}" ]; then
+    cargo build --release -p sudachi-cli --features bake_dictionary --target "$RUST_TARGET"
+    BIN="target/$RUST_TARGET/release/sudachi"
+  else
+    cargo build --release -p sudachi-cli --features bake_dictionary
+    BIN="target/release/sudachi"
+  fi
+  cp "$BIN" "$WORK/sudachi"
 )
 
 OUT="${OUTPUT:-$ROOT/dist/sudachi}"
 mkdir -p "$(dirname "$OUT")"
-cp "$WORK/target/release/sudachi" "$OUT"
+cp "$WORK/sudachi" "$OUT"
 chmod +x "$OUT"
 echo "Built self-contained executable: $OUT"
