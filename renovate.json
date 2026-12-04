@@ -1,29 +1,15 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "extends": ["config:recommended"],
-  "rangeStrategy": "bump",
-  "prConcurrentLimit": 2,
-  "prHourlyLimit": 0,
+  "extends": ["github>5ym/repo-config"],
   "packageRules": [
     {
-      "description": "Group and automerge compatible updates of every manager (Cargo, Actions, Docker, SudachiDict)",
-      "matchUpdateTypes": ["patch", "minor"],
-      "groupName": "compatible dependency updates",
-      "automerge": true
-    },
-    {
-      "description": "Review breaking Cargo dependency updates together",
-      "matchManagers": ["cargo"],
-      "matchUpdateTypes": ["major"],
-      "groupName": "Cargo major dependency updates",
-      "automerge": false
-    },
-    {
-      "description": "Sudachi 0.7.x has breaking API and dictionary changes despite minor/patch version numbers",
+      "description": "Sudachi 0.7.x has breaking API and dictionary changes despite minor/patch version numbers, so review its updates like majors",
       "matchPackageNames": ["sudachi-core"],
       "matchUpdateTypes": ["patch", "minor"],
-      "groupName": "Cargo major dependency updates",
-      "automerge": false
+      "groupName": "major dependencies",
+      "groupSlug": "major",
+      "automerge": false,
+      "addLabels": ["needs-review"]
     },
     {
       "description": "Wait for SudachiDict release assets to finish uploading before building",
