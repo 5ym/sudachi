@@ -1,0 +1,58 @@
+name: Publish standalone CLI
+
+on:
+  push:
+    tags: ["cli-v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            asset: sudachi-linux-x86_64
+          - runner: ubuntu-24.04-arm
+            asset: sudachi-linux-aarch64
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install build tools
+        run: sudo apt-get update && sudo apt-get install -y curl unzip
+
+      - name: Build standalone binary
+        run: bash build-binary.sh
+        env:
+          DICT_TYPE: core
+          DICT_VERSION: "20260723"
+          SUDACHI_VERSION: "0.6.11"
+          OUTPUT: dist/${{ matrix.asset }}
+
+      - name: Smoke test
+        run: |
+          echo "選挙管理委員会に行った" | ./dist/${{ matrix.asset }} -w
+          test -x "./dist/${{ matrix.asset }}"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.asset }}
+          path: dist/${{ matrix.asset }}
+          if-no-files-found: error
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*
+          generate_release_notes: true

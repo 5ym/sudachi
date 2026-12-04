@@ -7,6 +7,31 @@
 > 以前は MeCab + mecab-ipadic-NEologd 構成でしたが、NEologd の辞書更新が 2020 年 9 月で
 > 止まっているため、辞書が継続的に更新されている Sudachi に置き換えました。
 
+## 単体バイナリ
+
+Docker を使わずに実行したい場合は、SudachiDict と実行時リソースを埋め込んだ
+CLI バイナリをビルドできます。
+
+```sh
+bash build-binary.sh
+./dist/sudachi --help
+echo "すもももももももものうち。京都大学に行った。" | ./dist/sudachi
+```
+
+辞書の種類・バージョン・Sudachi.rs のバージョンは環境変数で指定できます。
+
+```sh
+DICT_TYPE=full DICT_VERSION=20260723 SUDACHI_VERSION=0.6.11 bash build-binary.sh
+```
+
+生成される `dist/sudachi` は辞書・設定・Sudachi のリソースを内包する単一の実行ファイルです。
+実行時には Sudachi.rs の辞書ローダーがファイルパスを要求するため、内包データを一時ディレクトリへ展開します。
+一時ファイルはプロセス終了時に自動削除され、利用者が辞書ファイルや設定ファイルを別途配置する必要はありません。
+`--dict` や `--config-file` を指定した場合は、明示した設定が優先されます。
+
+ビルドは実行環境と同じ OS・CPU アーキテクチャ上で行ってください。
+クロスコンパイルする場合は Rust target と linker の設定が別途必要です。
+
 ## 使い方
 
 ```sh

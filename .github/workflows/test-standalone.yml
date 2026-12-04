@@ -1,0 +1,47 @@
+name: Test standalone CLI
+
+on:
+  pull_request:
+    paths:
+      - "build-binary.sh"
+      - "sudachi.json"
+      - ".github/workflows/test-standalone.yml"
+  push:
+    branches: ["feat/single-binary"]
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-smoke-test:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            asset: sudachi-linux-x86_64
+          - runner: ubuntu-24.04-arm
+            asset: sudachi-linux-aarch64
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build standalone executable
+        run: bash build-binary.sh
+        env:
+          DICT_TYPE: core
+          DICT_VERSION: "20260723"
+          SUDACHI_VERSION: "0.6.11"
+          OUTPUT: dist/${{ matrix.asset }}
+
+      - name: Verify embedded dictionary works
+        run: |
+          result="$(echo "すもももももももものうち" | ./dist/${{ matrix.asset }} -w)"
+          test -n "$result"
+          echo "$result"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.asset }}
+          path: dist/${{ matrix.asset }}
+          if-no-files-found: error
