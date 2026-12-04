@@ -1,35 +1,41 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "extends": [
-    "github>5ym/repo-config"
+  "extends": ["config:recommended"],
+  "rangeStrategy": "bump",
+  "prConcurrentLimit": 2,
+  "prHourlyLimit": 0,
+  "packageRules": [
+    {
+      "description": "Keep compatible Cargo dependency updates consolidated and current",
+      "matchUpdateTypes": ["patch", "minor"],
+      "groupName": "Cargo compatible dependency updates",
+      "automerge": true
+    },
+    {
+      "description": "Review breaking Cargo dependency updates together",
+      "matchManagers": ["cargo"],
+      "matchUpdateTypes": ["major"],
+      "groupName": "Cargo major dependency updates",
+      "automerge": false
+    },
+    {
+      "description": "Wait for SudachiDict release assets to finish uploading before building",
+      "matchDatasources": ["github-releases"],
+      "matchPackageNames": ["WorksApplications/SudachiDict"],
+      "minimumReleaseAge": "1 hour"
+    }
   ],
   "customManagers": [
     {
       "customType": "regex",
       "description": "Track SudachiDict release versions",
-      "managerFilePatterns": [
-        "/^sudachidict\\.version$/"
-      ],
-      "matchStrings": [
-        "(?<currentValue>\\d{8})"
-      ],
+      "managerFilePatterns": ["/^sudachidict\\.version$/"],
+      "matchStrings": ["(?<currentValue>\\d{8})"],
       "depNameTemplate": "SudachiDict",
       "packageNameTemplate": "WorksApplications/SudachiDict",
       "datasourceTemplate": "github-releases",
       "extractVersionTemplate": "^v(?<version>\\d{8})$",
       "versioningTemplate": "regex:^(?<major>\\d{4})(?<minor>\\d{2})(?<patch>\\d{2})$"
-    }
-  ],
-  "packageRules": [
-    {
-      "description": "Wait for SudachiDict release assets to finish uploading before building",
-      "matchDatasources": [
-        "github-releases"
-      ],
-      "matchPackageNames": [
-        "WorksApplications/SudachiDict"
-      ],
-      "minimumReleaseAge": "1 hour"
     }
   ]
 }
