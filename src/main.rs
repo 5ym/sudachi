@@ -7,14 +7,17 @@ use std::{
 use clap::Parser;
 use sudachi_core::{
     analysis::{morpheme::Morpheme, stateful_tokenizer::StatefulTokenizer, stateless_tokenizer::DictionaryAccess, Mode},
-    config::Config,
-    dic::dictionary::JapaneseDictionary,
+    config::{Config, ConfigBuilder},
+    dic::{dictionary::JapaneseDictionary, subset::InfoSubset},
     prelude::MorphemeList,
+    sentence_splitter::{SentenceSplitter, SplitSentences},
 };
 
 const DICT_VERSION: &str = include_str!("../sudachidict.version");
 const CHAR_DEF: &[u8] = include_bytes!("../resources/char.def");
 const UNK_DEF: &[u8] = include_bytes!("../resources/unk.def");
+const REWRITE_DEF: &[u8] = include_bytes!("../resources/rewrite.def");
+const DEFAULT_CONFIG: &[u8] = include_bytes!("../resources/sudachi.json");
 const DICT_BASE_URL: &str = "https://d2ej7fkh96fzlu.cloudfront.net/sudachidict";
 
 #[derive(Parser, Debug)]
@@ -25,9 +28,21 @@ struct Args {
     /// Split unit: A (short), B (middle), or C (named entity)
     #[arg(short = 'm', long = "mode", default_value = "C")]
     mode: Mode,
+    /// Path to the setting file in JSON format
+    #[arg(short = 'r', long = "config-file")]
+    config_file: Option<PathBuf>,
+    /// Path to the root directory of resources
+    #[arg(short = 'p', long = "resource_dir")]
+    resource_dir: Option<PathBuf>,
     /// Output file (default: standard output)
     #[arg(short = 'o', long = "output")]
     output: Option<PathBuf>,
+    /// Print debug information
+    #[arg(short = 'd', long = "debug")]
+    debug: bool,
+    /// Sentence splitting: yes/default, no/none, or only
+    #[arg(long = "split-sentences", default_value = "yes")]
+    split_sentences: SentenceSplitMode,
     /// Print all fields
     #[arg(short = 'a', long = "all")]
     all: bool,
@@ -37,6 +52,27 @@ struct Args {
     /// Use a dictionary at this path instead of the managed dictionary
     #[arg(short = 'l', long = "dict")]
     dict: Option<PathBuf>,
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+enum SentenceSplitMode {
+    #[default]
+    Default,
+    None,
+    Only,
+}
+
+impl std::str::FromStr for SentenceSplitMode {
+    type Err = &'static str;
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        match value {
+            "yes" | "default" => Ok(Self::Default),
+            "no" | "none" => Ok(Self::None),
+            "only" => Ok(Self::Only),
+            _ => Err("expected yes, default, no, none, or only"),
+        }
+    }
 }
 
 fn cache_root() -> anyhow::Result<PathBuf> {
@@ -51,7 +87,7 @@ fn ensure_resource(name: &str, bytes: &[u8]) -> anyhow::Result<PathBuf> {
     if !path.is_file() {
         let parent = path.parent().expect("cache path has parent");
         fs::create_dir_all(parent)?;
-        let temp = parent.join(format!("char.def.tmp.{}", std::process::id()));
+        let temp = parent.join(format!("{name}.tmp.{}", std::process::id()));
         fs::write(&temp, bytes)?;
         match fs::rename(&temp, &path) {
             Ok(()) => {}
@@ -128,113 +164,128 @@ fn write_morpheme<W: Write, D: DictionaryAccess>(
     Ok(())
 }
 
+fn tokenize_and_write<W: Write>(
+    input: &str,
+    tokenizer: &mut StatefulTokenizer<JapaneseDictionary>,
+    morphemes: &mut MorphemeList<JapaneseDictionary>,
+    writer: &mut W,
+    args: &Args,
+) -> anyhow::Result<()> {
+    tokenizer.reset().push_str(input);
+    tokenizer.do_tokenize()
+        .map_err(|e| anyhow::anyhow!("形態素解析に失敗しました: {e}"))?;
+    morphemes.collect_results(tokenizer)
+        .map_err(|e| anyhow::anyhow!("解析結果を取得できません: {e}"))?;
+
+    if args.wakati {
+        for (i, morpheme) in morphemes.iter().enumerate() {
+            if i > 0 { write!(writer, " ")?; }
+            write!(writer, "{}", morpheme.surface())?;
+        }
+        writeln!(writer)?;
+    } else {
+        for morpheme in morphemes.iter() {
+            write_morpheme(writer, &morpheme, args.all)?;
+        }
+        writeln!(writer, "EOS")?;
+    }
+    Ok(())
+}
+
+fn build_config(args: &Args, managed_dictionary: &PathBuf) -> anyhow::Result<Config> {
+    let (mut builder, has_system_dict) = if let Some(path) = args.config_file.as_ref() {
+        let value: serde_json::Value = serde_json::from_reader(File::open(path)?)?;
+        let has_dict = value.get("systemDict").or_else(|| value.get("system")).is_some();
+        (ConfigBuilder::from_file(path)?, has_dict)
+    } else {
+        (ConfigBuilder::from_bytes(DEFAULT_CONFIG)?, true)
+    };
+
+    let override_dict = args.dict.clone()
+        .or_else(|| std::env::var_os("SUDACHI_DICT_PATH").map(PathBuf::from));
+    if let Some(path) = override_dict {
+        builder = builder.system_dict(path);
+    } else if !has_system_dict {
+        builder = builder.system_dict(managed_dictionary.clone());
+    }
+
+    let resource_dir = if let Some(path) = args.resource_dir.as_ref() {
+        path.clone()
+    } else {
+        ensure_resource("char.def", CHAR_DEF)?;
+        ensure_resource("unk.def", UNK_DEF)?;
+        ensure_resource("rewrite.def", REWRITE_DEF)?;
+        cache_root()?.join("resources")
+    };
+    builder = builder.resource_path(resource_dir);
+    Ok(builder.build())
+}
+
 fn run() -> anyhow::Result<()> {
     let args = Args::parse();
 
-    // Explicit --dict takes precedence; the environment variable is a Docker-friendly override.
-    let dictionary_path = match args.dict.or_else(|| std::env::var_os("SUDACHI_DICT_PATH").map(PathBuf::from)) {
-        Some(path) => {
-            if !path.is_file() {
-                anyhow::bail!("指定された辞書ファイルがありません: {}", path.display());
-            }
-            path
+    let explicit_dict = args.dict.clone()
+        .or_else(|| std::env::var_os("SUDACHI_DICT_PATH").map(PathBuf::from));
+    let managed_dictionary = if let Some(path) = explicit_dict.as_ref() {
+        if !path.is_file() {
+            anyhow::bail!("指定された辞書ファイルがありません: {}", path.display());
         }
-        None => ensure_dictionary()?,
-    };
-    let char_def = match std::env::var_os("SUDACHI_CHAR_DEF_PATH") {
-        Some(path) => {
-            let path = PathBuf::from(path);
-            if !path.is_file() {
-                anyhow::bail!("SUDACHI_CHAR_DEF_PATH does not point to a file: {}", path.display());
-            }
-            path
+        path.clone()
+    } else if let Some(config_path) = args.config_file.as_ref() {
+        let value: serde_json::Value = serde_json::from_reader(File::open(config_path)?)?;
+        if value.get("systemDict").or_else(|| value.get("system")).is_some() {
+            PathBuf::new()
+        } else {
+            ensure_dictionary()?
         }
-        None => ensure_resource("char.def", CHAR_DEF)?,
+    } else {
+        ensure_dictionary()?
     };
-    let unk_def = ensure_resource("unk.def", UNK_DEF)?;
 
-    // Sudachi.rs ships these standard plugins as built-ins; configure them directly
-    // so the installed executable does not depend on external plugin shared libraries.
-    let mut config = Config::default();
-    config.system_dict = Some(dictionary_path);
-    config.character_definition_file = char_def.clone();
-    config.input_text_plugins = vec![
-        serde_json::json!({"class": "com.worksap.nlp.sudachi.DefaultInputTextPlugin"}),
-        serde_json::json!({
-            "class": "com.worksap.nlp.sudachi.ProlongedSoundMarkPlugin",
-            "prolongedSoundMarks": ["ー", "-", "⁓", "〜", "〰"],
-            "replacementSymbol": "ー"
-        }),
-        serde_json::json!({
-            "class": "com.worksap.nlp.sudachi.IgnoreYomiganaPlugin",
-            "leftBrackets": ["(", "（"],
-            "rightBrackets": [")", "）"],
-            "maxYomiganaLength": 4
-        }),
-    ];
-    config.oov_provider_plugins = vec![
-        serde_json::json!({
-            "class": "com.worksap.nlp.sudachi.MeCabOovPlugin",
-            "charDef": char_def,
-            "unkDef": unk_def
-        }),
-        serde_json::json!({
-            "class": "com.worksap.nlp.sudachi.SimpleOovPlugin",
-            "oovPOS": ["補助記号", "一般", "*", "*", "*", "*"],
-            "leftId": 5968,
-            "rightId": 5968,
-            "cost": 3857
-        }),
-    ];
-    config.path_rewrite_plugins = vec![
-        serde_json::json!({
-            "class": "com.worksap.nlp.sudachi.JoinNumericPlugin",
-            "enableNormalize": true
-        }),
-        serde_json::json!({
-            "class": "com.worksap.nlp.sudachi.JoinKatakanaOovPlugin",
-            "oovPOS": ["名詞", "普通名詞", "一般", "*", "*", "*"],
-            "minLength": 3
-        }),
-    ];
+    let config = build_config(&args, &managed_dictionary)?;
     let dict = JapaneseDictionary::from_cfg(&config)
         .map_err(|e| anyhow::anyhow!("辞書を読み込めません: {e:?}"))?;
 
-    let input: Box<dyn Read> = match args.file {
-        Some(path) => Box::new(File::open(&path)
+    let input: Box<dyn Read> = match args.file.as_ref() {
+        Some(path) => Box::new(File::open(path)
             .map_err(|e| anyhow::anyhow!("入力ファイルを開けません {}: {e}", path.display()))?),
         None => Box::new(io::stdin()),
     };
-    let output: Box<dyn Write> = match args.output {
-        Some(path) => Box::new(File::create(&path)
+    let output: Box<dyn Write> = match args.output.as_ref() {
+        Some(path) => Box::new(File::create(path)
             .map_err(|e| anyhow::anyhow!("出力ファイルを開けません {}: {e}", path.display()))?),
         None => Box::new(io::stdout()),
     };
     let mut reader = BufReader::new(input);
     let mut writer = BufWriter::new(output);
-    let mut tokenizer = StatefulTokenizer::create(&dict, false, args.mode);
+    let mut tokenizer = StatefulTokenizer::create(&dict, args.debug, args.mode);
+    let subset = if args.all {
+        InfoSubset::POS_ID | InfoSubset::NORMALIZED_FORM | InfoSubset::DIC_FORM_WORD_ID
+            | InfoSubset::READING_FORM | InfoSubset::SYNONYM_GROUP_ID
+    } else {
+        InfoSubset::POS_ID | InfoSubset::NORMALIZED_FORM
+    };
+    tokenizer.set_subset(subset);
     let mut morphemes = MorphemeList::empty(&dict);
+    let splitter = SentenceSplitter::new().with_checker(dict.lexicon());
 
     let mut line = String::new();
     while reader.read_line(&mut line)? > 0 {
         let input = line.trim_end_matches(['\r', '\n']);
-        tokenizer.reset().push_str(input);
-        tokenizer.do_tokenize()
-            .map_err(|e| anyhow::anyhow!("形態素解析に失敗しました: {e}"))?;
-        morphemes.collect_results(&mut tokenizer)
-            .map_err(|e| anyhow::anyhow!("解析結果を取得できません: {e}"))?;
-
-        if args.wakati {
-            for (i, morpheme) in morphemes.iter().enumerate() {
-                if i > 0 { write!(writer, " ")?; }
-                write!(writer, "{}", morpheme.surface())?;
+        match args.split_sentences {
+            SentenceSplitMode::Only => {
+                for (_, sentence) in splitter.split(input) {
+                    writer.write_all(sentence.as_bytes())?;
+                }
             }
-            writeln!(writer)?;
-        } else {
-            for morpheme in morphemes.iter() {
-                write_morpheme(&mut writer, &morpheme, args.all)?;
+            SentenceSplitMode::Default => {
+                for (_, sentence) in splitter.split(input) {
+                    tokenize_and_write(sentence, &mut tokenizer, &mut morphemes, &mut writer, &args)?;
+                }
             }
-            writeln!(writer, "EOS")?;
+            SentenceSplitMode::None => {
+                tokenize_and_write(input, &mut tokenizer, &mut morphemes, &mut writer, &args)?;
+            }
         }
         writer.flush()?;
         line.clear();
