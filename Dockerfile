@@ -8,10 +8,20 @@ ARG DICT_TYPE=core
 ARG DICT_VERSION=20260723
 
 # ---------- build the sudachi CLI (static musl binary) ----------
-FROM rust:${RUST_VERSION}-alpine${ALPINE_VERSION} AS build
+FROM rust:${RUST_VERSION}-slim AS build
 ARG SUDACHI_VERSION
+ARG TARGETARCH
 
-RUN apk add --no-cache musl-dev
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      ca-certificates curl musl-tools \
+    && rm -rf /var/lib/apt/lists/*
+
+# Build for the target architecture, not the builder's default glibc target.
+RUN case "${TARGETARCH}" in \
+      amd64) echo x86_64-unknown-linux-musl > /tmp/rust-target ;; \
+      arm64) echo aarch64-unknown-linux-musl > /tmp/rust-target ;; \
+      *) echo "Unsupported TARGETARCH: ${TARGETARCH}" >&2; exit 1 ;; \
+    esac && rustup target add "$(cat /tmp/rust-target)"
 
 WORKDIR /src
 ADD https://github.com/WorksApplications/sudachi.rs/archive/refs/tags/v${SUDACHI_VERSION}.tar.gz /tmp/sudachi.tar.gz
@@ -19,8 +29,9 @@ RUN tar xzf /tmp/sudachi.tar.gz --strip-components=1 && rm /tmp/sudachi.tar.gz
 
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/src/target \
-    cargo build --release --locked -p sudachi-cli && \
-    cp target/release/sudachi /usr/local/bin/sudachi
+    RUST_TARGET="$(cat /tmp/rust-target)" && \
+    cargo build --release --locked -p sudachi-cli --target "$RUST_TARGET" && \
+    cp "target/$RUST_TARGET/release/sudachi" /usr/local/bin/sudachi
 
 # ---------- fetch SudachiDict ----------
 FROM alpine:${ALPINE_VERSION} AS dict
@@ -36,8 +47,8 @@ RUN curl -fsSL -o dict.zip \
     mv "system_${DICT_TYPE}.dic" system.dic && \
     rm dict.zip
 
-# ---------- runtime ----------
-FROM alpine:${ALPINE_VERSION}
+# ---------- minimal runtime ----------
+FROM scratch
 ARG SUDACHI_VERSION
 ARG DICT_VERSION
 ARG DICT_TYPE
@@ -52,5 +63,5 @@ COPY --from=build /src/resources/char.def /src/resources/unk.def /src/resources/
 COPY --from=dict /dict/system.dic /opt/sudachi/system.dic
 COPY sudachi.json /opt/sudachi/sudachi.json
 
-# 辞書やユーザー辞書を差し替えたいときは /opt/sudachi をマウントで上書きする
-ENTRYPOINT ["sudachi", "-r", "/opt/sudachi/sudachi.json"]
+# No shell or package manager is required at runtime.
+ENTRYPOINT ["/usr/local/bin/sudachi", "-r", "/opt/sudachi/sudachi.json"]
