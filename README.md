@@ -119,7 +119,7 @@ Renovate は公開から 1 時間待って更新 PR を作成します。手動�
 
 ## 単体 CLI のリリース
 
-cli-v* タグを push すると、GitHub Actions が次の実行ファイルをビルドし、
+v* タグ（例: v1.0.0）を push すると、GitHub Actions が次の実行ファイルをビルドし、
 GitHub Release に添付します。
 
 - sudachi-linux-x86_64
