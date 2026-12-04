@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 
-ARG RUST_VERSION=1.97
+ARG RUST_VERSION=1.100.1
 ARG ALPINE_VERSION=3.24
 ARG SUDACHI_VERSION=0.6.11
 # small (最小) / core (標準) / full (固有名詞まで全部)
