@@ -50,7 +50,7 @@ jobs:
         uses: actions/checkout@v7
 
       - name: Set platform slug
-        run: echo "PLATFORM_PAIR=${PLATFORM//\\//-}" >> "$GITHUB_ENV"
+        run: echo "PLATFORM_PAIR=$(printf '%s' "$PLATFORM" | tr '/' '-')" >> "$GITHUB_ENV"
         env:
           PLATFORM: ${{ matrix.platform }}
 
