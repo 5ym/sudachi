@@ -6,10 +6,10 @@ use std::{
 
 use clap::Parser;
 use sudachi_core::{
-    analysis::{morpheme::Morpheme, stateful_tokenizer::StatefulTokenizer, stateless_tokenizer::DictionaryAccess, Mode},
+    analysis::{morpheme::Morpheme, stateful_tokenizer::StatefulTokenizer, Mode},
     config::{Config, ConfigBuilder},
-    dic::{dictionary::JapaneseDictionary, subset::InfoSubset},
-    prelude::MorphemeList,
+    dic::{dictionary::JapaneseDictionary, subset::InfoSubset, DictionaryAccess},
+    prelude::{MorphemeList, MorphemeView},
     sentence_splitter::{SentenceSplitter, SplitSentences},
 };
 
@@ -142,7 +142,7 @@ fn ensure_dictionary() -> anyhow::Result<PathBuf> {
 
 fn write_morpheme<W: Write, D: DictionaryAccess>(
     writer: &mut W,
-    morpheme: &Morpheme<D>,
+    morpheme: &Morpheme<'_, D>,
     all: bool,
 ) -> anyhow::Result<()> {
     write!(writer, "{}\t", morpheme.surface())?;
