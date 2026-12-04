@@ -6,7 +6,7 @@ set -euo pipefail
 # the process runs because sudachi.rs 0.6.11's loader accepts dictionary paths.
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SUDACHI_VERSION="${SUDACHI_VERSION:-0.6.11}"
-DICT_VERSION="${DICT_VERSION:-20260723}"
+DICT_VERSION="${DICT_VERSION:-$(cat "$ROOT/sudachidict.version")}"
 DICT_TYPE="${DICT_TYPE:-core}"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT

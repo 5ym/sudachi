@@ -112,8 +112,10 @@ Docker イメージはビルドステージで単体バイナリを生成し、�
 | X.Y.Z / X.Y | Git tag vX.Y.Z に対応する semver タグ |
 
 Docker イメージは linux/amd64 と linux/arm64 の multi-platform manifest として
-GHCR に公開されます。CI は毎月 1 日に実行され、新しい SudachiDict が公開されていれば
-そのバージョンでイメージをビルドします。
+GHCR に公開されます。CI は毎日 SudachiDict の最新版を確認します。
+新しい辞書が公開されていれば、`sudachidict.version` を更新するコミットをデフォルトブランチ `m` に自動 push し、
+そのバージョンで Docker イメージをビルド・公開します。更新がなければコミットは作成しません。
+手動実行も GitHub Actions の `Publish Docker image` から行えます。
 
 ## 単体 CLI のリリース
 

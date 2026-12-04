@@ -4,7 +4,7 @@ ARG RUST_VERSION=1.100.1
 ARG SUDACHI_VERSION=0.6.11
 # small (最小) / core (標準) / full (固有名詞まで全部)
 ARG DICT_TYPE=core
-ARG DICT_VERSION=20260723
+ARG DICT_VERSION
 
 # ---------- build the self-contained Sudachi CLI ----------
 FROM rust:${RUST_VERSION}-slim AS build
@@ -19,7 +19,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && touch /tmp/.keep
 
 WORKDIR /src
-COPY build-binary.sh sudachi.json ./
+COPY build-binary.sh sudachi.json sudachidict.version ./
 
 # Build exactly the same dictionary/resource-embedded executable distributed
 # outside Docker. The target-specific musl build makes it runnable on scratch.

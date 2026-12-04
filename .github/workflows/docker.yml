@@ -6,8 +6,8 @@ on:
     tags: ["v*"]
   pull_request:
   schedule:
-    # 毎月1日 03:00 UTC — 新しい SudachiDict を取り込んで焼き直す
-    - cron: "0 3 1 * *"
+    # 毎日 03:00 UTC — 辞書更新を検知。更新時だけDockerを再ビルド
+    - cron: "0 3 * * *"
   workflow_dispatch:
 
 env:
@@ -18,21 +18,54 @@ jobs:
   prepare:
     runs-on: ubuntu-latest
     permissions:
-      contents: read
+      contents: write
     outputs:
       dict-version: ${{ steps.dict.outputs.version }}
+      dict-changed: ${{ steps.update.outputs.changed }}
     steps:
+      # The scheduled/default-branch run maintains the pinned version file.
+      # PR builds only resolve the latest version for validation and never push.
+      - name: Checkout default branch
+        if: github.event_name != 'pull_request' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/m')
+        uses: actions/checkout@v7
+        with:
+          ref: m
+
       - name: Resolve latest SudachiDict version
         id: dict
         run: |
+          set -euo pipefail
           url=$(curl -fsSLI -o /dev/null -w '%{url_effective}' \
             https://d2ej7fkh96fzlu.cloudfront.net/sudachidict/sudachi-dictionary-latest-core.zip)
-          version=$(basename "$url" | grep -oE '[0-9]{8}')
+          version=$(basename "$url" | grep -oE '[0-9]{8}' | tail -n1)
+          [[ "$version" =~ ^[0-9]{8}$ ]]
           echo "SudachiDict: $version ($url)"
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
+      - name: Commit dictionary version update to m
+        id: update
+        if: github.event_name != 'pull_request' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/m')
+        env:
+          DICT_VERSION: ${{ steps.dict.outputs.version }}
+        run: |
+          set -euo pipefail
+          echo "$DICT_VERSION" > sudachidict.version
+          if git diff --quiet -- sudachidict.version; then
+            echo "SudachiDict is already up to date ($DICT_VERSION)"
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add sudachidict.version
+          git commit -m "chore: update SudachiDict to $DICT_VERSION"
+          git push origin HEAD:m
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+
   build:
     needs: prepare
+    # A scheduled poll with no new dictionary must not rebuild/publish the image.
+    if: github.event_name != 'schedule' || needs.prepare.outputs.dict-changed == 'true'
     permissions:
       contents: read
       packages: write
