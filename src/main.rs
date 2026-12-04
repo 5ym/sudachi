@@ -14,6 +14,7 @@ use sudachi_core::{
 
 const DICT_VERSION: &str = include_str!("../sudachidict.version");
 const CHAR_DEF: &[u8] = include_bytes!("../resources/char.def");
+const UNK_DEF: &[u8] = include_bytes!("../resources/unk.def");
 const DICT_BASE_URL: &str = "https://d2ej7fkh96fzlu.cloudfront.net/sudachidict";
 
 #[derive(Parser, Debug)]
@@ -45,21 +46,13 @@ fn cache_root() -> anyhow::Result<PathBuf> {
     Ok(base.join("sudachi"))
 }
 
-fn ensure_char_def() -> anyhow::Result<PathBuf> {
-    if let Some(path) = std::env::var_os("SUDACHI_CHAR_DEF_PATH") {
-        let path = PathBuf::from(path);
-        if path.is_file() {
-            return Ok(path);
-        }
-        anyhow::bail!("SUDACHI_CHAR_DEF_PATH does not point to a file: {}", path.display());
-    }
-
-    let path = cache_root()?.join("resources/char.def");
+fn ensure_resource(name: &str, bytes: &[u8]) -> anyhow::Result<PathBuf> {
+    let path = cache_root()?.join("resources").join(name);
     if !path.is_file() {
         let parent = path.parent().expect("cache path has parent");
         fs::create_dir_all(parent)?;
         let temp = parent.join(format!("char.def.tmp.{}", std::process::id()));
-        fs::write(&temp, CHAR_DEF)?;
+        fs::write(&temp, bytes)?;
         match fs::rename(&temp, &path) {
             Ok(()) => {}
             Err(_e) if path.is_file() => { let _ = fs::remove_file(temp); }
@@ -148,12 +141,62 @@ fn run() -> anyhow::Result<()> {
         }
         None => ensure_dictionary()?,
     };
-    let char_def = ensure_char_def()?;
+    let char_def = match std::env::var_os("SUDACHI_CHAR_DEF_PATH") {
+        Some(path) => {
+            let path = PathBuf::from(path);
+            if !path.is_file() {
+                anyhow::bail!("SUDACHI_CHAR_DEF_PATH does not point to a file: {}", path.display());
+            }
+            path
+        }
+        None => ensure_resource("char.def", CHAR_DEF)?,
+    };
+    let unk_def = ensure_resource("unk.def", UNK_DEF)?;
 
-    // Keep this binary self-contained: no runtime-loaded plugin shared libraries.
+    // Sudachi.rs ships these standard plugins as built-ins; configure them directly
+    // so the installed executable does not depend on external plugin shared libraries.
     let mut config = Config::default();
     config.system_dict = Some(dictionary_path);
-    config.character_definition_file = char_def;
+    config.character_definition_file = char_def.clone();
+    config.input_text_plugins = vec![
+        serde_json::json!({"class": "com.worksap.nlp.sudachi.DefaultInputTextPlugin"}),
+        serde_json::json!({
+            "class": "com.worksap.nlp.sudachi.ProlongedSoundMarkPlugin",
+            "prolongedSoundMarks": ["ー", "-", "⁓", "〜", "〰"],
+            "replacementSymbol": "ー"
+        }),
+        serde_json::json!({
+            "class": "com.worksap.nlp.sudachi.IgnoreYomiganaPlugin",
+            "leftBrackets": ["(", "（"],
+            "rightBrackets": [")", "）"],
+            "maxYomiganaLength": 4
+        }),
+    ];
+    config.oov_provider_plugins = vec![
+        serde_json::json!({
+            "class": "com.worksap.nlp.sudachi.MeCabOovPlugin",
+            "charDef": char_def,
+            "unkDef": unk_def
+        }),
+        serde_json::json!({
+            "class": "com.worksap.nlp.sudachi.SimpleOovPlugin",
+            "oovPOS": ["補助記号", "一般", "*", "*", "*", "*"],
+            "leftId": 5968,
+            "rightId": 5968,
+            "cost": 3857
+        }),
+    ];
+    config.path_rewrite_plugins = vec![
+        serde_json::json!({
+            "class": "com.worksap.nlp.sudachi.JoinNumericPlugin",
+            "enableNormalize": true
+        }),
+        serde_json::json!({
+            "class": "com.worksap.nlp.sudachi.JoinKatakanaOovPlugin",
+            "oovPOS": ["名詞", "普通名詞", "一般", "*", "*", "*"],
+            "minLength": 3
+        }),
+    ];
     let dict = JapaneseDictionary::from_cfg(&config)
         .map_err(|e| anyhow::anyhow!("辞書を読み込めません: {e:?}"))?;
 
@@ -169,8 +212,8 @@ fn run() -> anyhow::Result<()> {
     };
     let mut reader = BufReader::new(input);
     let mut writer = BufWriter::new(output);
-    let mut tokenizer = StatefulTokenizer::create(dict.clone(), false, args.mode);
-    let mut morphemes = MorphemeList::empty(dict);
+    let mut tokenizer = StatefulTokenizer::create(&dict, false, args.mode);
+    let mut morphemes = MorphemeList::empty(&dict);
 
     let mut line = String::new();
     while reader.read_line(&mut line)? > 0 {
