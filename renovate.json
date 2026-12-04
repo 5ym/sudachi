@@ -7,7 +7,6 @@
   "packageRules": [
     {
       "description": "Keep compatible Cargo dependency updates consolidated and current",
-      "matchManagers": ["cargo"],
       "matchUpdateTypes": ["patch", "minor"],
       "groupName": "Cargo compatible dependency updates",
       "automerge": true
