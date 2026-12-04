@@ -198,7 +198,7 @@ fn build_config(args: &Args, managed_dictionary: &PathBuf) -> anyhow::Result<Con
         let has_dict = args.config_file.is_some() && value.get("systemDict").or_else(|| value.get("system")).is_some();
         (ConfigBuilder::from_file(path)?, has_dict)
     } else {
-        (ConfigBuilder::from_bytes(DEFAULT_CONFIG)?, true)
+        (ConfigBuilder::from_bytes(DEFAULT_CONFIG)?, false)
     };
 
     let override_dict = args.dict.clone()
