@@ -166,8 +166,8 @@ fn write_morpheme<W: Write, D: DictionaryAccess>(
 
 fn tokenize_and_write<W: Write>(
     input: &str,
-    tokenizer: &mut StatefulTokenizer<JapaneseDictionary>,
-    morphemes: &mut MorphemeList<JapaneseDictionary>,
+    tokenizer: &mut StatefulTokenizer<&JapaneseDictionary>,
+    morphemes: &mut MorphemeList<&JapaneseDictionary>,
     writer: &mut W,
     args: &Args,
 ) -> anyhow::Result<()> {
@@ -195,7 +195,7 @@ fn tokenize_and_write<W: Write>(
 fn build_config(args: &Args, managed_dictionary: &PathBuf) -> anyhow::Result<Config> {
     let (mut builder, has_system_dict) = if let Some(path) = args.config_file.as_ref() {
         let value: serde_json::Value = serde_json::from_reader(File::open(path)?)?;
-        let has_dict = value.get("systemDict").or_else(|| value.get("system")).is_some();
+        let has_dict = args.config_file.is_some() && value.get("systemDict").or_else(|| value.get("system")).is_some();
         (ConfigBuilder::from_file(path)?, has_dict)
     } else {
         (ConfigBuilder::from_bytes(DEFAULT_CONFIG)?, true)
