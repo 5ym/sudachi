@@ -76,16 +76,16 @@ jobs:
             DICT_TYPE=core
           cache-from: type=gha,scope=${{ env.PLATFORM_PAIR }}
           cache-to: type=gha,mode=max,scope=${{ env.PLATFORM_PAIR }}
+          tags: sudachi:pr-test
           outputs: |
-            type=image,name=${{ env.REGISTRY }}/${{ env.IMAGE_NAME }},push-by-digest=true,name-canonical=true,push=${{ github.event_name != 'pull_request' }}
+            ${{ github.event_name == 'pull_request' && 'type=docker' || format('type=image,name={0}/{1},push-by-digest=true,name-canonical=true,push=true', env.REGISTRY, env.IMAGE_NAME) }}
 
       - name: Smoke test
-        if: github.event_name != 'pull_request'
         env:
-          DIGEST: ${{ steps.build.outputs.digest }}
+          IMAGE: ${{ github.event_name == 'pull_request' && 'sudachi:pr-test' || format('{0}/{1}@{2}', env.REGISTRY, env.IMAGE_NAME, steps.build.outputs.digest) }}
         run: |
           echo "選挙管理委員会に行った" \
-            | docker run --rm -i "${REGISTRY}/${IMAGE_NAME}@${DIGEST}" -w
+            | docker run --rm -i "$IMAGE" -w
 
       - name: Export digest
         if: github.event_name != 'pull_request'
