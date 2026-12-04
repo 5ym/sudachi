@@ -40,7 +40,7 @@ source = main.read_text()
 
 # The upstream feature declares this placeholder but does not consume it.
 source = source.replace(
-    '#[cfg(feature = "bake_dictionary")]\\nconst BAKED_DICTIONARY_BYTES: &[u8] = include_bytes!(env!("SUDACHI_DICT_PATH"));\\n',
+    '#[cfg(feature = "bake_dictionary")]\nconst BAKED_DICTIONARY_BYTES: &[u8] = include_bytes!(env!("SUDACHI_DICT_PATH"));\n',
     ""
 )
 
