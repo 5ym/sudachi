@@ -4,7 +4,7 @@ ARG RUST_VERSION=1.100.1
 ARG SUDACHI_VERSION=0.6.11
 # small (最小) / core (標準) / full (固有名詞まで全部)
 ARG DICT_TYPE=core
-ARG DICT_VERSION=20260723
+ARG DICT_VERSION
 
 # ---------- build the self-contained Sudachi CLI ----------
 FROM rust:${RUST_VERSION}-slim AS build
