@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - "build-binary.sh"
+      - "sudachidict.version"
       - "sudachi.json"
       - ".github/workflows/test-standalone.yml"
       - ".github/workflows/standalone-cli.yml"
@@ -34,7 +35,6 @@ jobs:
         run: bash build-binary.sh
         env:
           DICT_TYPE: core
-          DICT_VERSION: "20260723"
           SUDACHI_VERSION: "0.6.11"
           OUTPUT: dist/${{ matrix.asset }}
 
