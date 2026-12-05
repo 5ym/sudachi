@@ -14,4 +14,4 @@ path = "src/main.rs"
 [dependencies]
 flate2 = { version = "1.1.11", default-features = false, features = ["zlib-rs"] }
 sudachi-core = { package = "sudachi", git = "https://github.com/WorksApplications/sudachi.rs", tag = "v0.7.0" }
-ureq = { version = "3.5.2", default-features = false, features = ["rustls"] }
+ureq = { version = "3.6.0", default-features = false, features = ["rustls"] }
