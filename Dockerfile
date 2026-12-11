@@ -28,4 +28,6 @@ LABEL org.opencontainers.image.title="sudachi" \
 COPY --from=build /src/target/release/sudachi /usr/local/bin/sudachi
 COPY --from=build /out/ /usr/share/sudachi/
 ENV SUDACHI_DICT_PATH=/usr/share/sudachi/system.dic
+# 土台の :nonroot (65532) と同じ。Trivy は USER の行を見る
+USER 65532:65532
 ENTRYPOINT ["/usr/local/bin/sudachi", "-p", "/usr/share/sudachi"]
