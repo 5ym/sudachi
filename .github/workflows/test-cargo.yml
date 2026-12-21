@@ -97,6 +97,9 @@ jobs:
         with:
           name: cargo-lockfile-ubuntu-24.04
       - name: Commit generated Cargo.lock
+        env:
+          # ブランチの名前は PR を出した人が決める。スクリプトに直に埋めず、環境変数で渡す
+          HEAD_REF: ${{ github.head_ref }}
         run: |
           set -euo pipefail
           git config user.name "github-actions[bot]"
@@ -104,7 +107,7 @@ jobs:
           git add Cargo.lock
           if ! git diff --cached --quiet; then
             git commit -m "chore: add Cargo.lock"
-            branch="${{ github.head_ref }}"
+            branch="$HEAD_REF"
             for attempt in 1 2 3; do
               git fetch origin "$branch"
               git rebase "origin/$branch"
