@@ -11,6 +11,9 @@ env:
   REGISTRY: ghcr.io
   IMAGE_NAME: ${{ github.repository }}
 
+# ジョブごとに permissions を書く (一番上は何も渡さない)
+permissions: {}
+
 jobs:
   prepare:
     runs-on: ubuntu-latest
