@@ -33,7 +33,7 @@ jobs:
       - name: Install from this repository
         run: |
           branch="${GITHUB_HEAD_REF:-$GITHUB_REF_NAME}"
-          cargo install --git "https://github.com/${GITHUB_REPOSITORY}" --branch "$branch"
+          cargo install --locked --git "https://github.com/${GITHUB_REPOSITORY}" --branch "$branch"
       - name: Verify automatic dictionary download and tokenization
         env:
           XDG_CACHE_HOME: ${{ runner.temp }}/sudachi-cache
