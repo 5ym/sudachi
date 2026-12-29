@@ -1,8 +1,6 @@
 # syntax=docker/dockerfile:1
 
-ARG RUST_VERSION=1.100.1
-
-FROM rust:${RUST_VERSION}-slim-trixie AS build
+FROM rust:1.101.0-slim-trixie AS build
 ARG DICT_TYPE=core
 ARG DICT_VERSION
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl unzip \
